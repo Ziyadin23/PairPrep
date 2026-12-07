@@ -1,9 +1,13 @@
 import type {
   CreateRoomResponse,
   JoinRoomResponse,
+  ProblemDetail,
+  ProblemSummary,
   RoomInfo,
   RunInput,
   RunResult,
+  SubmissionInput,
+  SubmissionResult,
 } from '@pairprep/shared';
 import { API_URL } from './config';
 
@@ -65,5 +69,23 @@ export const api = {
       method: 'POST',
       token,
       body: JSON.stringify(body),
+    }),
+  submit: (roomId: string, token: string, body: SubmissionInput) =>
+    apiFetch<SubmissionResult>(`/rooms/${roomId}/submissions`, {
+      method: 'POST',
+      token,
+      body: JSON.stringify(body),
+    }),
+  listProblems: () => apiFetch<ProblemSummary[]>('/problems'),
+  /** With a host token the response includes hints. */
+  getProblem: (slug: string, token?: string) =>
+    apiFetch<ProblemDetail>(`/problems/${slug}`, { token }),
+  getNotes: (roomId: string, token: string) =>
+    apiFetch<{ content: string; updatedAt: string | null }>(`/rooms/${roomId}/notes`, { token }),
+  saveNotes: (roomId: string, token: string, content: string) =>
+    apiFetch<{ content: string; updatedAt: string }>(`/rooms/${roomId}/notes`, {
+      method: 'PUT',
+      token,
+      body: JSON.stringify({ content }),
     }),
 };

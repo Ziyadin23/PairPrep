@@ -1,22 +1,35 @@
 'use client';
 
-import { DEFAULT_LANGUAGE, getLanguage, type LanguageId } from '@pairprep/shared';
+import {
+  type ChatMessage,
+  DEFAULT_LANGUAGE,
+  getLanguage,
+  type LanguageId,
+  type SharedOutput,
+} from '@pairprep/shared';
 import Link from 'next/link';
+import { useEffect, useState } from 'react';
 import { CodeEditor } from '@/components/editor/CodeEditor';
 import { RemoteCursorStyles } from '@/components/editor/RemoteCursorStyles';
-import type { CollabSession } from '@/lib/collab';
 import { api } from '@/lib/api';
+import type { CollabSession } from '@/lib/collab';
 import { useCollab } from '@/lib/useCollab';
+import { useProblem, useProblemList } from '@/lib/useProblem';
 import { useRunner } from '@/lib/useRunner';
-import { useConnectionStatus, usePeers, useYMapValue } from '@/lib/yhooks';
+import { useConnectionStatus, usePeers, useYArray, useYMapValue } from '@/lib/yhooks';
+import { Button } from '../ui';
+import { ChatPanel } from './ChatPanel';
 import { ConnectionBadge } from './ConnectionBadge';
 import { CopyLinkButton } from './CopyLinkButton';
-import { Button } from '../ui';
+import { InterviewerPanel } from './InterviewerPanel';
 import { LanguageSelect } from './LanguageSelect';
 import { OutputPanel } from './OutputPanel';
 import { Participants } from './Participants';
+import { ProblemPanel, type RevealedHint } from './ProblemPanel';
 import type { RoomSession } from './RoomGate';
 import { StdinBox } from './StdinBox';
+import { TestResults } from './TestResults';
+import { Timer } from './Timer';
 
 export function RoomWorkspace(props: RoomSession) {
   const collab = useCollab(props.room.id, props.session, props.rejoin);
@@ -28,6 +41,13 @@ export function RoomWorkspace(props: RoomSession) {
   return <Workspace {...props} collab={collab} />;
 }
 
+/** Side panels start open on wide screens and closed on small ones. */
+function useWideScreen(): boolean {
+  const [wide, setWide] = useState(true);
+  useEffect(() => setWide(window.matchMedia('(min-width: 1024px)').matches), []);
+  return wide;
+}
+
 function Workspace({
   room,
   session,
@@ -35,13 +55,37 @@ function Workspace({
   rejoin,
   collab,
 }: RoomSession & { collab: CollabSession }) {
+  const isHost = session.participant.role === 'host';
   const peers = usePeers(collab.awareness);
   const { status, synced } = useConnectionStatus(collab.provider);
-  const stored = useYMapValue<string>(collab.meta, 'language');
+
+  const storedLanguage = useYMapValue<string>(collab.meta, 'language');
   const language: LanguageId =
-    stored && getLanguage(stored) ? (stored as LanguageId) : DEFAULT_LANGUAGE;
-  const output = collab.doc.getMap('output');
-  const runner = useRunner({ output, session, onUnauthorized: rejoin });
+    storedLanguage && getLanguage(storedLanguage)
+      ? (storedLanguage as LanguageId)
+      : DEFAULT_LANGUAGE;
+  const problemSlug = useYMapValue<string>(collab.meta, 'problemSlug') || undefined;
+
+  const problems = useProblemList();
+  const { detail: problem, loading, error } = useProblem(problemSlug, session.token);
+  const hints = collab.doc.getArray<RevealedHint>('hints');
+  const revealedHints = useYArray(hints);
+  const chat = collab.doc.getArray<ChatMessage>('chat');
+
+  const wide = useWideScreen();
+  const [showProblem, setShowProblem] = useState(true);
+  const [showSide, setShowSide] = useState(true);
+  const [sideTab, setSideTab] = useState<'chat' | 'interviewer'>('chat');
+  useEffect(() => {
+    setShowProblem(wide);
+    setShowSide(wide);
+  }, [wide]);
+
+  const runner = useRunner({
+    output: collab.doc.getMap('output'),
+    session,
+    onUnauthorized: rejoin,
+  });
 
   const runCode = () => {
     if (runner.busy) return;
@@ -49,6 +93,26 @@ function Workspace({
     void runner.execute('run', language, () =>
       api.run(room.id, session.token, { language, code: collab.code.toString(), stdin }),
     );
+  };
+
+  const runTests = () => {
+    if (runner.busy || !problemSlug) return;
+    void runner.execute('test', language, () =>
+      api.submit(room.id, session.token, {
+        language,
+        code: collab.code.toString(),
+        problemSlug,
+      }),
+    );
+  };
+
+  const useStarter = (code: string) => {
+    const current = collab.code.toString().trim();
+    if (current && !window.confirm('Replace the code in the editor with the starter code?')) return;
+    collab.doc.transact(() => {
+      collab.code.delete(0, collab.code.length);
+      collab.code.insert(0, code);
+    });
   };
 
   return (
@@ -77,39 +141,144 @@ function Workspace({
               style={{ background: session.participant.color }}
             />
             <span data-testid="my-name">{session.participant.name}</span>
-            {session.participant.role === 'host' && (
-              <span className="rounded bg-ink/5 px-1.5 text-xs text-ink-soft">host</span>
-            )}
+            {isHost && <span className="rounded bg-ink/5 px-1.5 text-xs text-ink-soft">host</span>}
           </button>
           <CopyLinkButton roomId={room.id} />
         </div>
       </header>
 
-      <main className="flex min-h-0 flex-1 flex-col">
-        <div className="flex items-center gap-3 border-b border-panel-line bg-panel-raised px-3 py-1.5">
-          <LanguageSelect value={language} onChange={(l) => collab.meta.set('language', l)} />
-          <Button
-            onClick={runCode}
-            disabled={runner.busy}
-            className="ml-auto h-8"
-            title="Run the code (Ctrl+Enter)"
-            data-testid="run-button"
+      <div className="relative flex min-h-0 flex-1">
+        {showProblem && (
+          <div className="absolute inset-y-0 left-0 z-10 w-[min(380px,90vw)] shadow-xl lg:static lg:shadow-none">
+            <ProblemPanel
+              problems={problems}
+              slug={problemSlug}
+              onSelect={(slug) =>
+                slug ? collab.meta.set('problemSlug', slug) : collab.meta.delete('problemSlug')
+              }
+              problem={problem}
+              loading={loading}
+              error={error}
+              revealedHints={revealedHints}
+              language={language}
+              onUseStarter={useStarter}
+            />
+          </div>
+        )}
+
+        <main className="flex min-w-0 flex-1 flex-col">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-panel-line bg-panel-raised px-3 py-1.5">
+            <ToggleButton pressed={showProblem} onClick={() => setShowProblem((v) => !v)}>
+              Problem
+            </ToggleButton>
+            <LanguageSelect value={language} onChange={(l) => collab.meta.set('language', l)} />
+            <Timer meta={collab.meta} />
+            <div className="ml-auto flex items-center gap-2">
+              <Button
+                variant="ghost"
+                onClick={runTests}
+                disabled={runner.busy || !problemSlug}
+                className="h-8 text-slate-200 hover:bg-panel-line hover:text-white disabled:text-slate-500"
+                title={problemSlug ? 'Run the examples and hidden tests' : 'Pick a problem first'}
+                data-testid="run-tests-button"
+              >
+                Run tests
+              </Button>
+              <Button
+                onClick={runCode}
+                disabled={runner.busy}
+                className="h-8"
+                title="Run the code (Ctrl+Enter)"
+                data-testid="run-button"
+              >
+                {runner.busy ? 'Running…' : 'Run'}
+              </Button>
+              <ToggleButton pressed={showSide} onClick={() => setShowSide((v) => !v)}>
+                {isHost ? 'Chat & notes' : 'Chat'}
+              </ToggleButton>
+            </div>
+          </div>
+          <div className="min-h-0 flex-[1.8] bg-panel">
+            <CodeEditor collab={collab} language={language} onRun={runCode} />
+          </div>
+          <div className="flex min-h-0 flex-1 border-t border-panel-line">
+            <div className="w-56 shrink-0 border-r border-panel-line max-md:hidden">
+              <StdinBox meta={collab.meta} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <OutputPanel running={runner.running} busy={runner.busy} latest={runner.latest}>
+                {(output: SharedOutput) =>
+                  output.kind === 'test' ? <TestResults output={output} /> : null
+                }
+              </OutputPanel>
+            </div>
+          </div>
+        </main>
+
+        {showSide && (
+          <aside
+            className="absolute inset-y-0 right-0 z-10 flex w-[min(320px,90vw)] flex-col border-l border-board-edge bg-board shadow-xl lg:static lg:shadow-none"
+            aria-label={isHost ? 'Chat and interviewer tools' : 'Chat'}
           >
-            {runner.busy ? 'Running…' : 'Run'}
-          </Button>
-        </div>
-        <div className="min-h-0 flex-[1.8] bg-panel">
-          <CodeEditor collab={collab} language={language} onRun={runCode} />
-        </div>
-        <div className="flex min-h-0 flex-1 border-t border-panel-line">
-          <div className="w-64 shrink-0 border-r border-panel-line max-sm:hidden">
-            <StdinBox meta={collab.meta} />
-          </div>
-          <div className="min-w-0 flex-1">
-            <OutputPanel running={runner.running} busy={runner.busy} latest={runner.latest} />
-          </div>
-        </div>
-      </main>
+            {isHost && (
+              <div className="flex border-b border-board-edge" role="tablist">
+                {(['chat', 'interviewer'] as const).map((tab) => (
+                  <button
+                    key={tab}
+                    role="tab"
+                    aria-selected={sideTab === tab}
+                    onClick={() => setSideTab(tab)}
+                    className={`flex-1 border-b-2 px-3 py-2 text-sm font-medium ${
+                      sideTab === tab
+                        ? 'border-marker-blue text-ink'
+                        : 'border-transparent text-ink-soft hover:text-ink'
+                    }`}
+                    data-testid={`tab-${tab}`}
+                  >
+                    {tab === 'chat' ? 'Chat' : 'Interviewer'}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="min-h-0 flex-1">
+              {isHost && sideTab === 'interviewer' ? (
+                <InterviewerPanel
+                  roomId={room.id}
+                  token={session.token}
+                  problem={problem}
+                  hints={hints}
+                />
+              ) : (
+                <ChatPanel chat={chat} me={session.participant} />
+              )}
+            </div>
+          </aside>
+        )}
+      </div>
     </div>
+  );
+}
+
+function ToggleButton({
+  pressed,
+  onClick,
+  children,
+}: {
+  pressed: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      aria-pressed={pressed}
+      onClick={onClick}
+      className={`h-8 rounded-md px-2.5 text-sm font-medium ${
+        pressed
+          ? 'bg-panel-line text-slate-100'
+          : 'text-slate-400 hover:bg-panel-line hover:text-slate-200'
+      }`}
+    >
+      {children}
+    </button>
   );
 }

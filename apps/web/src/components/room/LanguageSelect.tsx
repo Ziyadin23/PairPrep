@@ -12,7 +12,7 @@ export function LanguageSelect({
 }) {
   return (
     <label className="flex items-center gap-2 text-sm text-slate-400">
-      <span className="sr-only sm:not-sr-only">Language</span>
+      <span className="sr-only">Language</span>
       <select
         className="h-8 rounded-md border border-panel-line bg-panel px-2 text-sm font-medium text-slate-100 focus:border-marker-blue focus:outline-none"
         value={value}
