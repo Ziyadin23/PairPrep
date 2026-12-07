@@ -1,4 +1,10 @@
-import type { CreateRoomResponse, JoinRoomResponse, RoomInfo } from '@pairprep/shared';
+import type {
+  CreateRoomResponse,
+  JoinRoomResponse,
+  RoomInfo,
+  RunInput,
+  RunResult,
+} from '@pairprep/shared';
 import { API_URL } from './config';
 
 export class ApiError extends Error {
@@ -53,5 +59,11 @@ export const api = {
     apiFetch<JoinRoomResponse>(`/rooms/${id}/join`, {
       method: 'POST',
       body: JSON.stringify({ displayName, hostKey }),
+    }),
+  run: (roomId: string, token: string, body: RunInput) =>
+    apiFetch<RunResult>(`/rooms/${roomId}/runs`, {
+      method: 'POST',
+      token,
+      body: JSON.stringify(body),
     }),
 };

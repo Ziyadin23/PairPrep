@@ -5,13 +5,18 @@ import Link from 'next/link';
 import { CodeEditor } from '@/components/editor/CodeEditor';
 import { RemoteCursorStyles } from '@/components/editor/RemoteCursorStyles';
 import type { CollabSession } from '@/lib/collab';
+import { api } from '@/lib/api';
 import { useCollab } from '@/lib/useCollab';
+import { useRunner } from '@/lib/useRunner';
 import { useConnectionStatus, usePeers, useYMapValue } from '@/lib/yhooks';
 import { ConnectionBadge } from './ConnectionBadge';
 import { CopyLinkButton } from './CopyLinkButton';
+import { Button } from '../ui';
 import { LanguageSelect } from './LanguageSelect';
+import { OutputPanel } from './OutputPanel';
 import { Participants } from './Participants';
 import type { RoomSession } from './RoomGate';
+import { StdinBox } from './StdinBox';
 
 export function RoomWorkspace(props: RoomSession) {
   const collab = useCollab(props.room.id, props.session, props.rejoin);
@@ -23,12 +28,28 @@ export function RoomWorkspace(props: RoomSession) {
   return <Workspace {...props} collab={collab} />;
 }
 
-function Workspace({ room, session, rename, collab }: RoomSession & { collab: CollabSession }) {
+function Workspace({
+  room,
+  session,
+  rename,
+  rejoin,
+  collab,
+}: RoomSession & { collab: CollabSession }) {
   const peers = usePeers(collab.awareness);
   const { status, synced } = useConnectionStatus(collab.provider);
   const stored = useYMapValue<string>(collab.meta, 'language');
   const language: LanguageId =
     stored && getLanguage(stored) ? (stored as LanguageId) : DEFAULT_LANGUAGE;
+  const output = collab.doc.getMap('output');
+  const runner = useRunner({ output, session, onUnauthorized: rejoin });
+
+  const runCode = () => {
+    if (runner.busy) return;
+    const stdin = (collab.meta.get('stdin') as string | undefined) ?? '';
+    void runner.execute('run', language, () =>
+      api.run(room.id, session.token, { language, code: collab.code.toString(), stdin }),
+    );
+  };
 
   return (
     <div className="flex h-dvh flex-col">
@@ -67,9 +88,26 @@ function Workspace({ room, session, rename, collab }: RoomSession & { collab: Co
       <main className="flex min-h-0 flex-1 flex-col">
         <div className="flex items-center gap-3 border-b border-panel-line bg-panel-raised px-3 py-1.5">
           <LanguageSelect value={language} onChange={(l) => collab.meta.set('language', l)} />
+          <Button
+            onClick={runCode}
+            disabled={runner.busy}
+            className="ml-auto h-8"
+            title="Run the code (Ctrl+Enter)"
+            data-testid="run-button"
+          >
+            {runner.busy ? 'Running…' : 'Run'}
+          </Button>
         </div>
-        <div className="min-h-0 flex-1 bg-panel">
-          <CodeEditor collab={collab} language={language} />
+        <div className="min-h-0 flex-[1.8] bg-panel">
+          <CodeEditor collab={collab} language={language} onRun={runCode} />
+        </div>
+        <div className="flex min-h-0 flex-1 border-t border-panel-line">
+          <div className="w-64 shrink-0 border-r border-panel-line max-sm:hidden">
+            <StdinBox meta={collab.meta} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <OutputPanel running={runner.running} busy={runner.busy} latest={runner.latest} />
+          </div>
         </div>
       </main>
     </div>

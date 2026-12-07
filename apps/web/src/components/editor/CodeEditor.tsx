@@ -26,12 +26,19 @@ export function CodeEditor({
   collab,
   language,
   readOnly = false,
+  onRun,
 }: {
   collab: Pick<CollabSession, 'code' | 'awareness'>;
   language: LanguageId;
   readOnly?: boolean;
+  /** Called on Ctrl/Cmd+Enter. */
+  onRun?: () => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
+  const onRunRef = useRef(onRun);
+  useEffect(() => {
+    onRunRef.current = onRun;
+  }, [onRun]);
   const [instance, setInstance] = useState<{ monaco: Monaco; editor: Editor } | null>(null);
 
   useEffect(() => {
@@ -67,6 +74,7 @@ export function CodeEditor({
       const model = editor.getModel()!;
       model.setEOL(monaco.editor.EndOfLineSequence.LF);
       const binding = new MonacoBinding(collab.code, model, new Set([editor]), collab.awareness);
+      editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => onRunRef.current?.());
       setInstance({ monaco, editor });
       cleanup = () => {
         binding.destroy();
