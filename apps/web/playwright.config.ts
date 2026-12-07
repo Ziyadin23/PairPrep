@@ -1,0 +1,42 @@
+import { defineConfig, devices } from '@playwright/test';
+
+/**
+ * End-to-end tests run against built apps. Postgres and Redis must be running
+ * (docker compose up -d postgres redis) and migrations applied.
+ */
+const env = {
+  DATABASE_URL:
+    process.env.DATABASE_URL ?? 'postgresql://pairprep:pairprep@localhost:5432/pairprep',
+  REDIS_URL: process.env.REDIS_URL ?? 'redis://localhost:6379',
+  TOKEN_SECRET: process.env.TOKEN_SECRET ?? 'e2e-token-secret-0123456789abcdef',
+  WEB_ORIGIN: 'http://localhost:3000',
+  NEXT_TELEMETRY_DISABLED: '1',
+};
+
+export default defineConfig({
+  testDir: './e2e',
+  fullyParallel: false,
+  forbidOnly: !!process.env.CI,
+  retries: process.env.CI ? 1 : 0,
+  reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
+  use: {
+    baseURL: 'http://localhost:3000',
+    trace: 'retain-on-failure',
+  },
+  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  webServer: [
+    {
+      command: 'node dist/main.js',
+      cwd: '../api',
+      url: 'http://localhost:4000/health',
+      env,
+      reuseExistingServer: !process.env.CI,
+    },
+    {
+      command: 'pnpm start',
+      url: 'http://localhost:3000',
+      env,
+      reuseExistingServer: !process.env.CI,
+    },
+  ],
+});

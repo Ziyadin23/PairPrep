@@ -1,0 +1,43 @@
+import { expect, test } from '@playwright/test';
+
+test('create a room, then a second person joins by link', async ({ browser }) => {
+  const host = await browser.newContext();
+  const hostPage = await host.newPage();
+  await hostPage.goto('/');
+  await hostPage.getByLabel('Your name').fill('Ada');
+  await hostPage.getByLabel('Room name (optional)').fill('Mock interview');
+  await hostPage.getByRole('button', { name: 'Create room' }).click();
+
+  await expect(hostPage).toHaveURL(/\/r\/[A-Za-z0-9_-]{22}$/);
+  await expect(hostPage.getByTestId('room-name')).toHaveText('Mock interview');
+  await expect(hostPage.getByTestId('my-name')).toHaveText('Ada');
+  await expect(hostPage.getByText('host', { exact: true })).toBeVisible();
+  const roomUrl = hostPage.url();
+
+  // A guest in a fresh browser opens the link and is asked for a name.
+  const guest = await browser.newContext();
+  const guestPage = await guest.newPage();
+  await guestPage.goto('/');
+  await guestPage.getByLabel('Got a link from someone? Paste it here.').fill(roomUrl);
+  await guestPage.getByRole('button', { name: 'Join room' }).click();
+  await expect(guestPage.getByRole('heading', { name: 'Mock interview' })).toBeVisible();
+  await guestPage.getByLabel('Your display name').fill('Grace');
+  await guestPage.getByRole('button', { name: 'Join room' }).click();
+  await expect(guestPage.getByTestId('my-name')).toHaveText('Grace');
+  await expect(guestPage.getByText('host', { exact: true })).toHaveCount(0);
+
+  await host.close();
+  await guest.close();
+});
+
+test('an unknown room shows a helpful message', async ({ page }) => {
+  await page.goto('/r/AAAAAAAAAAAAAAAAAAAAAA');
+  await expect(page.getByRole('heading', { name: 'This room does not exist' })).toBeVisible();
+});
+
+test('a malformed link is rejected on the landing page', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Got a link from someone? Paste it here.').fill('not a link');
+  await page.getByRole('button', { name: 'Join room' }).click();
+  await expect(page.getByText('That does not look like a PairPrep room link.')).toBeVisible();
+});
