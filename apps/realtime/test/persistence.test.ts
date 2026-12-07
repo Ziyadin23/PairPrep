@@ -14,6 +14,8 @@ import {
   waitFor,
 } from './helpers.js';
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 let prisma: PrismaClient;
 let servers: TestServer[] = [];
 let clients: TestClient[] = [];
@@ -68,7 +70,7 @@ describe('persistence', () => {
     const a = open(ts, roomId);
     await synced(a);
     for (const ch of 'typing fast') a.text.insert(a.text.length, ch);
-    await waitFor(() => false, 400).catch(() => undefined);
+    await sleep(400);
     const rows = await prisma.docUpdate.count({ where: { roomId } });
     // 11 keystrokes inside one flush window become a single row.
     expect(rows).toBe(1);
@@ -129,7 +131,7 @@ describe('persistence', () => {
       a.text.insert(a.text.length, `line ${i}\n`);
       await new Promise((r) => setTimeout(r, 40));
     }
-    await waitFor(() => false, 200).catch(() => undefined);
+    await sleep(200);
 
     const snapshots = await prisma.docSnapshot.findMany({ where: { roomId } });
     expect(snapshots.length).toBeGreaterThanOrEqual(2);
