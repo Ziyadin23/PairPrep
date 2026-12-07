@@ -46,9 +46,18 @@
   - Stats page: stat tiles, four 30-day column charts with tooltips, table view. No trackers, no identifiers.
   - Tests: history paging and isolation, analytics totals and active users, replay timeline and diff logic, chart helpers, Playwright replay and stats.
 
+- **Phase 7 — Deploy and document (prepared; waiting for a server):**
+  - `infra/docker-compose.prod.yml`: Caddy (automatic HTTPS, security headers), web, api, realtime, Postgres, Redis, Piston on an internal network with no egress, a nightly `pg_dump` backup sidecar, log rotation, restart policies.
+  - Deploy scripts: server bootstrap (Docker, firewall, deploy user), `deploy.sh` (pull, migrate, restart, health wait), `piston-setup.sh` (installs runtimes with temporary network access).
+  - CI/CD: on `main`, build and push images to GHCR, then deploy over SSH and check the live health endpoints. It skips itself until deploy secrets exist.
+  - Uptime workflow (every 15 minutes, opens and closes an outage issue).
+  - The whole production stack was verified locally under Podman through Caddy over HTTPS: sync, code runs, tests, replay, stats, Piston isolation (no DNS), and a backup restore.
+  - `docs/DEPLOY.md` and the final README (architecture, sync, sandboxing, scaling, load test, decisions, limitations).
+
 ## Next
 
-- Phase 7 — Deploy and document.
+- Deploy to a server: needs the server address, SSH access and a domain.
+- Then set the repository homepage and the `SITE_URL` variable to the live URL.
 
 ## Known issues
 

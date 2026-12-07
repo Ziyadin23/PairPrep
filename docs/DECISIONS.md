@@ -188,3 +188,28 @@ Each entry: the decision, the alternatives considered, and why.
 
 - **Alternatives:** a charting library; event-level analytics.
 - **Why:** four counters a day need no event storage, and storing no events means there is nothing identifying to leak. The charts are 30 columns each, small multiples with one series each (so no legend and no second axis), with hover tooltips and a table view. A library would add weight for no gain.
+
+### D38. Single-VPS Docker Compose with Caddy, images from GHCR, deploy over SSH
+
+- **Alternatives:** Kubernetes; a PaaS; building on the server.
+- **Why:** one server is enough for the expected load (see LOAD_TEST.md), and Compose keeps operations understandable. CI builds the images once, tags them with the commit SHA, and the server only pulls them, so deploys are fast and reproducible and `IMAGE_TAG=<sha> ./deploy.sh` rolls back. Caddy gives automatic HTTPS with almost no configuration.
+
+### D39. Secrets live in GitHub and are written to the server's `.env` at deploy time
+
+- **Alternatives:** a hand-maintained `.env` on the server; a secrets manager.
+- **Why:** one source of truth (`gh secret set`), nothing secret in the repository, and the file on the server is rewritten with mode 600 on each deploy, so rotating a secret is "set it and re-run the deploy".
+
+### D40. Piston gets network access only while its runtimes install
+
+- **Alternatives:** keep Piston on a network with internet access; bake runtimes into a custom image.
+- **Why:** in normal operation Piston sits on an internal Docker network with no route out, which backs up isolate's own network block. Runtimes need downloading once, so the deploy script connects Piston to the outbound network for that step only and disconnects it afterwards.
+
+### D41. Uptime monitoring with a scheduled GitHub Actions workflow
+
+- **Alternatives:** a self-hosted monitor on the same server; a third-party service.
+- **Why:** a monitor on the same server can't report that server being down, and a third-party account wasn't available. The workflow checks `/`, `/api/health` and `/ws/health` every 15 minutes and keeps one outage issue open while they fail. DEPLOY.md suggests adding an external monitor for faster alerts.
+
+### D42. Backups run in a sidecar container with `pg_dump`
+
+- **Alternatives:** host cron; managed database snapshots.
+- **Why:** it ships with the stack, needs no host configuration, and writes custom-format dumps that `pg_restore` can restore selectively. A restore round-trip was verified while preparing the deployment.

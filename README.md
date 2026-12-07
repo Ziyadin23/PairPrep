@@ -2,32 +2,109 @@
 
 Real-time pair-programming rooms for coding interview practice.
 
-Create a room, share the link, and edit the same code together with live cursors,
-run it in a sandbox, solve a practice problem against a timer, and replay the
-session afterwards.
+Create a room and share the link. Everyone in the room edits the same code in
+real time with live cursors, picks a language, runs the code in a sandbox, and
+works through a practice problem against a shared timer. Afterwards, the room
+can be replayed keystroke by keystroke to see how the solution was written.
 
-Work in progress: see [docs/PLAN.md](docs/PLAN.md) and [docs/PROGRESS.md](docs/PROGRESS.md).
+**Live:** _not deployed yet. Deployment is ready, see [docs/DEPLOY.md](docs/DEPLOY.md)._
+
+- No signup: the room link is the invitation; guests pick a display name.
+- One shared Monaco editor per room (Yjs CRDT), with presence, cursors and
+  selections; survives reconnects and offline edits.
+- JavaScript, TypeScript, Python, Java, C++ and Go, run in self-hosted
+  [Piston](https://github.com/engineer-man/piston) with strict limits.
+- 13 original practice problems with examples and hidden tests, a shared timer,
+  room chat, and an interviewer mode with private notes and hints.
+- Replay of any room's history, and an anonymous usage dashboard. No trackers.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Browser
+        W["Next.js app<br/>Monaco + y-monaco<br/>y-websocket, y-indexeddb"]
+    end
+    subgraph Server["Docker Compose on one server"]
+        C["Caddy<br/>HTTPS, routing"]
+        WEB["web<br/>Next.js"]
+        API["api<br/>NestJS"]
+        RT["realtime<br/>ws + y-protocols<br/>(1..n instances)"]
+        Q[("BullMQ queue")]
+        PG[("Postgres<br/>rooms, update log,<br/>snapshots, metrics")]
+        R[("Redis<br/>rate limits, queue,<br/>pub/sub relay")]
+        P["Piston<br/>isolate sandboxes<br/>no network"]
+    end
+    W -- "HTTPS /" --> C --> WEB
+    W -- "HTTPS /api" --> C --> API
+    W -- "WSS /ws (Yjs sync + awareness)" --> C --> RT
+    API --> PG
+    API --> R
+    API -- "enqueue / wait" --> Q
+    Q -. stored in .-> R
+    API -- "worker: execute" --> P
+    RT -- "append-only log, snapshots" --> PG
+    RT <-- "updates, awareness" --> R
+```
+
+| Package           | What it is                                                                                          |
+| ----------------- | --------------------------------------------------------------------------------------------------- |
+| `apps/web`        | Next.js (App Router), Tailwind, Monaco bound to Yjs with y-monaco                                   |
+| `apps/realtime`   | Node WebSocket server speaking the standard Yjs sync and awareness protocols                        |
+| `apps/api`        | NestJS: rooms, participant tokens, problems, code runs (BullMQ → Piston), notes, history, analytics |
+| `packages/shared` | Types, zod schemas, limits, token signing                                                           |
+| `packages/db`     | Prisma schema, migrations and client                                                                |
+
+The full design (data model, endpoints, message flow) is in [docs/PLAN.md](docs/PLAN.md).
 
 ## Quick start
 
-Requirements: Node 22, pnpm 9, Docker (or Podman with `podman-compose`).
+Requirements: Node 22, pnpm 9, and Docker (or Podman with `podman-compose`).
 
 ```bash
 cp .env.example .env
-docker compose up -d postgres redis
+docker compose up -d                        # Postgres, Redis, Piston
+node infra/piston/install-packages.mjs      # language runtimes for Piston (once)
 pnpm install
 pnpm build:packages
 pnpm db:migrate
-pnpm dev          # web on :3000, api on :4000
+pnpm dev                                    # web :3000, api :4000, realtime :1234
 ```
 
-Checks: `pnpm lint`, `pnpm typecheck`, `pnpm test`, and `pnpm --filter @pairprep/web e2e`.
+Open http://localhost:3000 and create a room. Checks:
 
-## License
+```bash
+pnpm lint && pnpm typecheck && pnpm test     # unit + integration (needs Postgres and Redis)
+SANDBOX_TESTS=1 pnpm --filter @pairprep/api exec vitest run test/sandbox.test.ts   # real Piston
+pnpm build && pnpm --filter @pairprep/web e2e                                      # Playwright
+```
 
-[MIT](LICENSE)
+## How sync works
 
-## Code execution and its threat model
+Each room is one Yjs document: the code (`Y.Text`), plus shared maps for the
+language, problem, timer, stdin and last output, and arrays for chat and
+revealed hints. The browser uses the stock `y-websocket` provider. The realtime
+server speaks the same wire protocol (sync step 1/2, updates, awareness), so
+nothing on the client is custom.
+
+- **Joining:** the API issues a short-lived HMAC-signed participant token. The
+  realtime server checks it on connect, so it needs no database lookup.
+- **Editing:** Yjs is a CRDT. Concurrent edits merge deterministically without a
+  central lock, and every client ends with identical text. The Playwright suite
+  has two browsers typing at the same moment to prove it.
+- **Presence:** names, colours, cursors and selections travel over the awareness
+  protocol and are never persisted.
+- **Reconnects and offline edits:** the provider reconnects with backoff, and
+  sync step 1/2 exchanges exactly what each side is missing. Edits are also kept
+  in IndexedDB, so a reload while offline loses nothing.
+- **Persistence:** the server batches each room's updates every 300 ms into an
+  append-only log in Postgres, and writes a compacted snapshot every 200 rows.
+  Rooms load from the latest snapshot plus the rows after it, so they survive
+  restarts. The log is never rewritten, which is what makes replay exact.
+- **Replay:** the browser downloads the log and re-applies it step by step, with
+  checkpoints for fast scrubbing.
+
+## How code execution is sandboxed
 
 User code is untrusted. PairPrep runs it only inside a self-hosted
 [Piston](https://github.com/engineer-man/piston) container. The API and realtime
@@ -74,5 +151,88 @@ skips it. Memory, CPU and process limits still apply.
 
 ```bash
 docker compose -f docker-compose.yml -f infra/piston/docker-compose.rootless.yml up -d piston
-infra/piston/install-packages.sh            # all six languages; needs outbound network once
+node infra/piston/install-packages.mjs      # all languages; needs outbound network once
 ```
+
+## Scaling
+
+Realtime instances keep only an in-memory cache of the rooms they serve, so any
+number can run behind a load balancer. They relay Yjs and awareness updates to
+each other over Redis pub/sub, one channel per room. An instance that loads a
+room asks the others for anything not yet in Postgres. Each update is stored once,
+by the instance whose client sent it. Caddy hashes on the room id, so a room's
+clients usually share an instance and each update is applied once. The relay
+keeps rooms correct during rebalancing or when an instance goes down.
+
+Code execution scales separately: the BullMQ worker runs with bounded
+concurrency and can move into its own processes (`RUN_WORKER=0` on the API).
+
+## Load-test results
+
+Two realtime instances behind Caddy on one laptop (Ryzen 7 5800H). Full method
+and tables are in [docs/LOAD_TEST.md](docs/LOAD_TEST.md).
+
+| Rooms × clients | Connections | Keystrokes/s | Sync latency p50 / p95 | Server CPU (per instance) | Rooms converged |
+| --------------- | ----------- | ------------ | ---------------------- | ------------------------- | --------------- |
+| 50 × 4          | 200         | 948          | 0.8 ms / 2.7 ms        | 26% and 15% of a core     | 50/50           |
+| 100 × 5         | 500         | 1,913        | 1.9 ms / 6.8 ms        | 30% and 40%               | 100/100         |
+| 200 × 5         | 1,000       | 1,934        | 2.3 ms / 13.9 ms       | 39% and 43%               | 200/200         |
+
+When one instance was stopped in the middle of a run, its clients reconnected to
+the other and no text was lost. Hashing on the room cut total CPU by about a
+third compared with round robin.
+
+## Design decisions
+
+Every significant choice is recorded with its alternatives in
+[docs/DECISIONS.md](docs/DECISIONS.md). The main ones:
+
+- **Capability links plus signed tokens instead of accounts.** 128-bit room IDs,
+  a hashed host key for the creator, and HMAC participant tokens.
+- **Our own realtime server on `ws` + `y-protocols`**, so batching, compaction,
+  auth and the relay hook into one explicit update path, while the browser keeps
+  the standard client.
+- **Everything shared lives in the Yjs document** (language, timer, chat, output,
+  hints), so one sync path covers it all and replay includes it for free.
+- **An append-only log kept forever, plus snapshots:** exact replay and bounded
+  load time.
+- **Problems as stdin/stdout JSON lines**, so one checker works for every
+  language. Hidden cases come from seeded generators and reference solutions.
+- **TypeScript has its types stripped by esbuild and runs on Node**, because
+  Piston's TypeScript runtime is stuck on an ES5 target.
+- **Daily anonymous counters only** for analytics, with no events and no identifiers.
+
+## Deployment
+
+A production Compose stack for a single VPS (Caddy with automatic HTTPS, nightly
+Postgres backups, health checks, uptime monitoring) and a CI/CD pipeline
+(test → build images → deploy over SSH) are described in
+[docs/DEPLOY.md](docs/DEPLOY.md).
+
+## Known limitations
+
+- **Presence names are not verified.** The token fixes who may join, but a
+  client can show a different name in its cursor label. The shared output and
+  stdin can also be edited by any participant. Fine for practice rooms, not for
+  assessments.
+- **The shared timer uses each browser's clock**, so clients with skewed clocks
+  can differ by a few seconds.
+- **The host key lives in the creator's browser.** Clearing site data on that
+  device loses host status for the room.
+- **TypeScript type errors are not reported**, only syntax errors (see above).
+- **Piston runs privileged.** See the residual risks under sandboxing.
+- **One server:** Postgres and Redis are single points of failure, and backups
+  stay on the server unless you copy them off.
+- **No retention job yet:** rooms and their history are kept until removed by
+  hand. Replay loads at most 50,000 steps.
+- **No Content-Security-Policy header yet.** Monaco's workers and inline styles
+  need a carefully tuned policy.
+- **Load tests ran on one machine**, without real network latency (see the report).
+
+## Progress
+
+Status by phase is in [docs/PROGRESS.md](docs/PROGRESS.md).
+
+## License
+
+[MIT](LICENSE)
