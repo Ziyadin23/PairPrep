@@ -11,6 +11,7 @@ const env = {
   TOKEN_SECRET: process.env.TOKEN_SECRET ?? 'e2e-token-secret-0123456789abcdef',
   WEB_ORIGIN: 'http://localhost:3000',
   NEXT_TELEMETRY_DISABLED: '1',
+  ROOM_IDLE_MS: '1000',
 };
 
 export default defineConfig({
@@ -29,6 +30,13 @@ export default defineConfig({
       command: 'node dist/main.js',
       cwd: '../api',
       url: 'http://localhost:4000/health',
+      env,
+      reuseExistingServer: !process.env.CI,
+    },
+    {
+      command: 'node dist/main.js',
+      cwd: '../realtime',
+      url: 'http://localhost:1234/health',
       env,
       reuseExistingServer: !process.env.CI,
     },
