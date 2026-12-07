@@ -5,45 +5,72 @@ Each entry: the decision, the alternatives considered, and why.
 ---
 
 ### D1. Add `packages/db` for the Prisma schema and client
+
 - **Alternatives:** schema inside `apps/api` with the realtime server calling the API over HTTP to persist updates; realtime server writing raw SQL with `pg`; schema inside `packages/shared`.
 - **Why:** both services write to Postgres. A separate package gives one schema, one migration history and one generated client. Putting Prisma in `shared` would pull a server-only dependency into the web bundle. Persisting over HTTP would add latency and a failure mode to every keystroke batch.
 
 ### D2. Toolchain versions: TypeScript 5.9, NestJS 11, Prisma 6, Vitest 4, ESLint 9, Next.js 16, Tailwind 4, Node 22
+
 - **Alternatives:** the newest majors (TypeScript 7, NestJS 12, Prisma 7/8, ESLint 10).
 - **Why:** typescript-eslint and eslint-config-next support TypeScript below 6.1 only. NestJS 12 is ESM-only, and Prisma 7+ requires driver adapters and a new generator. The chosen versions are mature and work together with CommonJS server builds. Upgrading later is mechanical.
 
 ### D3. CommonJS for the server packages (`api`, `realtime`, `shared`, `db`)
+
 - **Alternatives:** native ESM everywhere.
 - **Why:** NestJS 11 and decorator metadata are most reliable on CommonJS. `yjs`, `y-protocols` and `lib0` ship CommonJS builds, so the realtime server loads a single copy of Yjs. The web app bundles `shared` either way.
 
 ### D4. Vitest everywhere, with `unplugin-swc` for NestJS
+
 - **Alternatives:** Jest for the API and Vitest elsewhere.
 - **Why:** one test runner and one config style. SWC emits the decorator metadata NestJS dependency injection needs (esbuild does not).
 
 ### D5. Capability URLs plus HMAC participant tokens instead of accounts
+
 - **Alternatives:** anonymous sessions with server-side session storage; JWT library; full auth.
 - **Why:** the brief asks for no signup. A 128-bit room ID is the capability to join. A separate 128-bit host key, stored only as a SHA-256 hash, proves the creator. A short signed token, verified with Node's `crypto`, lets the realtime server check access with no database lookup and lets the API key rate limits on a participant. A JWT library would add nothing for a single symmetric key.
 
 ### D6. Problems are versioned TypeScript, not database rows
+
 - **Alternatives:** a `Problem` table plus a seed script.
 - **Why:** the bank is static content that changes with code. Keeping it in files makes edits reviewable in pull requests and keeps hidden tests in server-only code. No admin UI is needed.
 
 ### D7. Problems use stdin/stdout with JSON lines
+
 - **Alternatives:** function-signature harnesses generated for each language.
 - **Why:** each test is "this input → this output", so one checker works for every language and nothing per language can go wrong. Inputs are one JSON value per line. Starter code for JavaScript, TypeScript and Python is generated from the problem's function signature: it parses the lines, calls `solve(...)` and prints JSON, so it still feels like writing a function. Java, C++ and Go get a generic stdin starter.
 
 ### D8. Shared state (language, problem, timer, chat, output, revealed hints) lives in the Yjs document
+
 - **Alternatives:** separate REST/WebSocket channels for each feature.
 - **Why:** one sync mechanism, one persistence path, and replay covers everything for free. The standard y-websocket protocol has no custom message types, so this also keeps the stock client. The exceptions are host notes (private, so served by the API) and hidden test data (server only).
 
 ### D9. Batched append-only update log plus snapshots; the log is kept for replay
+
 - **Alternatives:** store only snapshots (no replay); store every single keystroke update (huge log); y-leveldb.
 - **Why:** a 300 ms merge window cuts row count by about 10× and still gives smooth replay. Snapshots bound load time. The log is never rewritten, so replay is exact.
 
 ### D10. Self-host Monaco instead of loading it from a CDN
+
 - **Alternatives:** the `@monaco-editor/react` default loader (jsDelivr).
 - **Why:** the privacy rule says no third-party requests, and y-monaco needs the same Monaco instance the editor uses anyway.
 
 ### D11. pnpm 9
+
 - **Alternatives:** pnpm 10.
 - **Why:** pnpm 10 blocks dependency build scripts unless they are approved one by one, which adds friction for Prisma, esbuild and SWC without benefiting a project this size.
+
+### D12. Development compose file at the repository root
+- **Alternatives:** keep every compose file under `infra/`.
+- **Why:** `docker compose up -d` in a fresh clone is the first command people try. The scaling and production files live in `infra/`, because they are only used on purpose.
+
+### D13. Name, room name and host key are entered on the landing page and kept in `localStorage`
+- **Alternatives:** a separate "choose a name" step after creating a room; cookies.
+- **Why:** creating a room and landing in it as host takes one form. Nothing identifying leaves the browser except the display name the user typed. A guest opening a link is asked for a name once, and it is remembered for later rooms.
+
+### D14. Next.js standalone output is opt-in (`NEXT_OUTPUT=standalone`)
+- **Alternatives:** always build standalone.
+- **Why:** the Docker image wants the minimal standalone server, but `next start` (used by local runs and Playwright) refuses to serve a standalone build.
+
+### D15. Bind mounts carry the SELinux `z` label
+- **Alternatives:** document a workaround for Fedora and RHEL hosts.
+- **Why:** without it, Podman and Docker on SELinux hosts cannot read the Postgres init script. The label does nothing on hosts without SELinux.

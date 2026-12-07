@@ -33,8 +33,8 @@ PairPrep/
 ├── packages/
 │   ├── shared/              types, zod schemas, constants, token signing, language list
 │   └── db/                  Prisma schema, migrations and the generated client
+├── docker-compose.yml       local dev: Postgres, Redis, Piston
 ├── infra/
-│   ├── docker-compose.yml        local dev: Postgres, Redis, Piston
 │   ├── docker-compose.scale.yml  2 realtime instances behind Caddy (Phase 5)
 │   ├── docker-compose.prod.yml   single-VPS production stack (Phase 7)
 │   ├── Caddyfile                 production reverse proxy + HTTPS
@@ -149,13 +149,13 @@ Problems are not in the database. The bank is versioned TypeScript in
 
 One `Y.Doc` per room, with these top-level types:
 
-| Name     | Type                  | Contents |
-|----------|-----------------------|----------|
-| `code`   | `Y.Text`              | The editor buffer, bound to Monaco by y-monaco |
-| `meta`   | `Y.Map`               | `language`, `problemSlug`, `timer` (`{ durationMs, startedAt, pausedRemainingMs }`) |
-| `chat`   | `Y.Array<ChatMessage>`| `{ id, name, color, text, ts }`, capped at the last 500 |
-| `output` | `Y.Map`               | Latest run or test result, so everyone sees the same output panel |
-| `hints`  | `Y.Array<string>`     | Hints the host has revealed to the room |
+| Name     | Type                   | Contents                                                                            |
+| -------- | ---------------------- | ----------------------------------------------------------------------------------- |
+| `code`   | `Y.Text`               | The editor buffer, bound to Monaco by y-monaco                                      |
+| `meta`   | `Y.Map`                | `language`, `problemSlug`, `timer` (`{ durationMs, startedAt, pausedRemainingMs }`) |
+| `chat`   | `Y.Array<ChatMessage>` | `{ id, name, color, text, ts }`, capped at the last 500                             |
+| `output` | `Y.Map`                | Latest run or test result, so everyone sees the same output panel                   |
+| `hints`  | `Y.Array<string>`      | Hints the host has revealed to the room                                             |
 
 Presence is **not** in the document. It travels over the awareness protocol:
 `{ user: { name, color, role }, cursor }`, with the cursor and selection set by y-monaco.
@@ -164,21 +164,21 @@ and serves them only to the host.
 
 ## 5. API endpoints
 
-| Method | Path                       | Auth              | Purpose |
-|--------|----------------------------|-------------------|---------|
-| GET    | `/health`                  | —                 | Liveness and readiness (database, Redis) |
-| POST   | `/rooms`                   | rate-limited (IP) | Create a room → `{ room, hostKey }` |
-| GET    | `/rooms/:id`               | —                 | Room metadata |
-| POST   | `/rooms/:id/join`          | —                 | `{ displayName, hostKey? }` → `{ token, participant }` |
-| GET    | `/rooms/:id/history`       | —                 | Paged update log for replay: `?after=<id>&limit=` |
-| GET    | `/rooms/:id/notes`         | host token        | Private interviewer notes |
-| PUT    | `/rooms/:id/notes`         | host token        | Save notes |
-| POST   | `/rooms/:id/runs`          | participant token | Run code with optional stdin → result |
-| POST   | `/rooms/:id/submissions`   | participant token | Run code against a problem's hidden tests → per-case pass/fail |
-| GET    | `/languages`               | —                 | Supported languages |
-| GET    | `/problems`                | —                 | Problem list (slug, title, difficulty, tags) |
-| GET    | `/problems/:slug`          | —                 | Statement, examples, starter code; hints only with a host token |
-| GET    | `/analytics/summary`       | —                 | Anonymous counters for the stats page |
+| Method | Path                     | Auth              | Purpose                                                         |
+| ------ | ------------------------ | ----------------- | --------------------------------------------------------------- |
+| GET    | `/health`                | —                 | Liveness and readiness (database, Redis)                        |
+| POST   | `/rooms`                 | rate-limited (IP) | Create a room → `{ room, hostKey }`                             |
+| GET    | `/rooms/:id`             | —                 | Room metadata                                                   |
+| POST   | `/rooms/:id/join`        | —                 | `{ displayName, hostKey? }` → `{ token, participant }`          |
+| GET    | `/rooms/:id/history`     | —                 | Paged update log for replay: `?after=<id>&limit=`               |
+| GET    | `/rooms/:id/notes`       | host token        | Private interviewer notes                                       |
+| PUT    | `/rooms/:id/notes`       | host token        | Save notes                                                      |
+| POST   | `/rooms/:id/runs`        | participant token | Run code with optional stdin → result                           |
+| POST   | `/rooms/:id/submissions` | participant token | Run code against a problem's hidden tests → per-case pass/fail  |
+| GET    | `/languages`             | —                 | Supported languages                                             |
+| GET    | `/problems`              | —                 | Problem list (slug, title, difficulty, tags)                    |
+| GET    | `/problems/:slug`        | —                 | Statement, examples, starter code; hints only with a host token |
+| GET    | `/analytics/summary`     | —                 | Anonymous counters for the stats page                           |
 
 Tokens are sent as `Authorization: Bearer <token>`. Errors use a consistent
 `{ statusCode, error, message }` shape. Request bodies are validated with zod
@@ -241,6 +241,7 @@ and without losing text.
 ## 7. Persistence and replay
 
 **Write path (realtime server).**
+
 1. Every update a client sends is applied to the in-memory doc and appended
    to the room's pending buffer. Only updates that come from a local client
    connection are buffered: an update relayed from Redis was already stored by
@@ -313,13 +314,13 @@ identifiers are stored with metrics. There are no third-party scripts.
 
 ## 11. Testing strategy
 
-| Layer      | Tool                          | Covers |
-|------------|-------------------------------|--------|
-| shared     | Vitest                        | ID and token helpers, schemas, output normalisation |
-| api        | Vitest + Supertest            | Endpoints against real Postgres and Redis, rate limits, queue, Piston mocked |
-| api sandbox| Vitest against real Piston    | Infinite loop, huge output, fork bomb, network access, memory |
-| realtime   | Vitest                        | Sync between clients, persistence across restart, compaction, Redis relay |
-| web        | Playwright                    | Create/join flow, two contexts typing at once, reconnect, run, replay |
+| Layer       | Tool                       | Covers                                                                       |
+| ----------- | -------------------------- | ---------------------------------------------------------------------------- |
+| shared      | Vitest                     | ID and token helpers, schemas, output normalisation                          |
+| api         | Vitest + Supertest         | Endpoints against real Postgres and Redis, rate limits, queue, Piston mocked |
+| api sandbox | Vitest against real Piston | Infinite loop, huge output, fork bomb, network access, memory                |
+| realtime    | Vitest                     | Sync between clients, persistence across restart, compaction, Redis relay    |
+| web         | Playwright                 | Create/join flow, two contexts typing at once, reconnect, run, replay        |
 
 CI runs lint, typecheck and unit/integration tests with Postgres and Redis
 service containers, plus Playwright end to end, plus a sandbox job that boots Piston.
