@@ -103,3 +103,28 @@ Each entry: the decision, the alternatives considered, and why.
 
 - **Alternatives:** drop everything once a socket has closed.
 - **Why:** a client that types and immediately closes the tab sends its last update just before the close. Document updates are idempotent and safe to apply. Only presence updates from closed sockets are ignored, so departed users don't reappear.
+
+### D21. Rootless Piston overlay instead of requiring rootful Docker locally
+
+- **Alternatives:** require rootful Docker for development; replace isolate with a custom runner.
+- **Why:** the stock Piston entrypoint enables the `cpuset` controller, which rootless Podman and Docker usually don't have. A small alternative entrypoint (`infra/piston/`) skips only `cpuset` and keeps memory, CPU and process limits. CI and production use the stock image and entrypoint unchanged.
+
+### D22. Sandbox tests use a real Piston and are opt-in (`SANDBOX_TESTS=1`)
+
+- **Alternatives:** mock Piston only; always require Piston for `pnpm test`.
+- **Why:** limits are only meaningful if the real sandbox enforces them, so a dedicated CI job boots Piston and runs the attacks through the full API path. The default test run uses a fake Piston, so it needs only Postgres and Redis and stays fast.
+
+### D23. The BullMQ worker runs inside the API process by default
+
+- **Alternatives:** a separate worker service from day one.
+- **Why:** the worker only makes HTTP calls to Piston, so it is cheap. `RUN_WORKER=0` turns it off, letting separate worker processes (the same image) scale independently later. Requests wait for their own job with `waitUntilFinished`, which keeps the HTTP API synchronous and simple for the client.
+
+### D24. The client that ran the code publishes the result to the room
+
+- **Alternatives:** the API broadcasts results through the realtime server.
+- **Why:** the result is already in that client's HTTP response, and the shared Yjs `output` map spreads it to everyone (and into replay) with no extra channel between API and realtime. A malicious participant could forge a result, but only in their own practice room.
+
+### D25. Shared stdin is last-writer-wins
+
+- **Alternatives:** a collaborative Y.Text with its own binding.
+- **Why:** program input is short and rarely edited by two people at once. A plain string in the `meta` map with a textarea is far simpler.

@@ -18,10 +18,17 @@
   - `apps/web`: self-hosted Monaco (core plus syntax highlighting for the six languages) bound with y-monaco; remote cursors with names; participant list; shared language selector; connection badge; IndexedDB copy for offline reloads; automatic rejoin when a token expires.
   - Tests: realtime sync, concurrent edits, offline merge, presence, auth, persistence across restart, compaction, save on leave; Playwright two-context concurrent typing, presence, language sync, offline/reconnect, reload persistence.
 
+- **Phase 3 — Code execution:**
+  - `POST /rooms/:id/runs`: participant token, zod validation, Redis token buckets (participant, room, IP), BullMQ queue with bounded concurrency and a waiting cap, Piston client with limits (5 s run, 256 MB, 64 processes, 64 KB output, no network), result mapping (timeout, output limit, memory limit, compile/runtime errors), run metadata stored without code.
+  - Piston service in docker-compose, package install script, rootless overlay; Piston status in `/health`.
+  - Web: Run button and Ctrl/Cmd+Enter, shared stdin, shared output panel (status, exit code, time, stdout, stderr).
+  - Tests: result mapping unit tests; API integration tests with a fake Piston (auth, validation, per-participant and per-room limits, concurrency cap, queue full, runner failure); sandbox tests against real Piston (infinite loop in Python and JS, sleep, huge output, fork bomb, sockets, DNS, fetch, memory, runtime error); Playwright run flow.
+  - Threat model in the README.
+
 ## Next
 
-- Phase 3 — Code execution: run button, queue, Piston, limits, rate limits, sandbox tests.
+- Phase 4 — Interview features: problem bank, hidden tests, timer, chat, interviewer mode.
 
 ## Known issues
 
-- None yet.
+- Local Piston on rootless Podman needs the overlay in `infra/piston/` (no `cpuset` controller).
