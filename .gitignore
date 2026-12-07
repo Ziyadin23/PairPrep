@@ -21,3 +21,4 @@ blob-report/
 .idea/
 .vscode/
 *.log
+next-env.d.ts
