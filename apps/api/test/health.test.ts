@@ -15,7 +15,8 @@ describe('GET /health', () => {
   it('reports database and redis status', async () => {
     const res = await request(ctx.server).get('/health');
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ status: 'ok', db: 'ok', redis: 'ok' });
+    expect(res.body).toMatchObject({ status: 'ok', db: 'ok', redis: 'ok' });
+    expect(['ok', 'down']).toContain(res.body.piston);
   });
 
   it('has a liveness probe', async () => {

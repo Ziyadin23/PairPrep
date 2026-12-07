@@ -16,6 +16,7 @@
     "@nestjs/platform-express": "^11.1.0",
     "@pairprep/db": "workspace:*",
     "@pairprep/shared": "workspace:*",
+    "bullmq": "^5.81",
     "ioredis": "^5.8.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.0",

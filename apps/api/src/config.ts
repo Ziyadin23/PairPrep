@@ -10,6 +10,11 @@ const envSchema = z.object({
   PISTON_URL: z.string().default('http://localhost:2000'),
   RUN_CONCURRENCY: z.coerce.number().int().min(1).default(4),
   RUN_QUEUE_MAX: z.coerce.number().int().min(1).default(50),
+  /** Set to 0 to run the API without a run worker (for example when workers run elsewhere). */
+  RUN_WORKER: z
+    .enum(['0', '1', 'true', 'false'])
+    .default('1')
+    .transform((v) => v === '1' || v === 'true'),
   TRUST_PROXY: z
     .enum(['0', '1', 'true', 'false'])
     .default('0')
