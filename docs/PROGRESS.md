@@ -40,9 +40,15 @@
   - Load-test script and report (`docs/LOAD_TEST.md`): up to 1,000 connections and about 1,900 keystrokes/s, p50 2.3 ms, p95 14 ms, all rooms converged; failover with an instance stopped mid-test lost no text.
   - Tests: relay sync, concurrent edits across instances, cross-instance presence, unflushed updates reaching a newly loaded instance, store-once, connection totals.
 
+- **Phase 6 — Replay and analytics:**
+  - `GET /rooms/:id/history` (paged update log) and `GET /analytics/summary` (totals, last 30 days, users online now from realtime counts in Redis).
+  - Replay page: play/pause, 1× to 16× speed, scrubber, elapsed time, chat as of each step; idle gaps capped at 2 s; checkpoints for fast seeking.
+  - Stats page: stat tiles, four 30-day column charts with tooltips, table view. No trackers, no identifiers.
+  - Tests: history paging and isolation, analytics totals and active users, replay timeline and diff logic, chart helpers, Playwright replay and stats.
+
 ## Next
 
-- Phase 6 — Replay and analytics.
+- Phase 7 — Deploy and document.
 
 ## Known issues
 

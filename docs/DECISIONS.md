@@ -173,3 +173,18 @@ Each entry: the decision, the alternatives considered, and why.
 
 - **Alternatives:** bake the public domain into the build.
 - **Why:** one image runs on any domain, because the browser resolves `/api` and `/ws` against the page origin and Caddy routes them. This also avoids CORS in production.
+
+### D35. Replay is rebuilt in the browser from the raw update log
+
+- **Alternatives:** the server renders text frames; video-style recording.
+- **Why:** the log already holds everything, and applying a Yjs update takes microseconds. The browser downloads the log in pages, keeps a checkpoint every 250 steps so scrubbing backwards stays fast, and shows each step as a minimal edit in a read-only Monaco. Chat, language and problem replay too, because they live in the same document. The server only streams rows.
+
+### D36. The replay link is a capability, like the room link
+
+- **Alternatives:** require a participant token to view history.
+- **Why:** anyone with the unguessable room link can already join and read the code, so gating replay behind a token would add friction without protecting anything.
+
+### D37. A dashboard of daily counters, drawn with plain SVG
+
+- **Alternatives:** a charting library; event-level analytics.
+- **Why:** four counters a day need no event storage, and storing no events means there is nothing identifying to leak. The charts are 30 columns each, small multiples with one series each (so no legend and no second axis), with hover tooltips and a table view. A library would add weight for no gain.
