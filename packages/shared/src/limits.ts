@@ -16,3 +16,6 @@ export const LIMITS = {
 
 /** Participant tokens are valid for 12 hours; the client re-joins after that. */
 export const TOKEN_TTL_SECONDS = 12 * 60 * 60;
+
+/** Redis key prefix under which each realtime instance reports its connection count. */
+export const REALTIME_CONNECTIONS_KEY_PREFIX = 'pairprep:rt:connections:';

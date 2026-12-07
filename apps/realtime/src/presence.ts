@@ -1,7 +1,7 @@
 import { maxMetric, type PrismaClient } from '@pairprep/db';
+import { REALTIME_CONNECTIONS_KEY_PREFIX as KEY_PREFIX } from '@pairprep/shared';
 import type { Redis } from 'ioredis';
 
-const KEY_PREFIX = 'pairprep:rt:connections:';
 const REPORT_EVERY_MS = 10_000;
 const KEY_TTL_SECONDS = 30;
 
