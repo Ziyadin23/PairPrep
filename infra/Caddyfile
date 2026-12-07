@@ -1,0 +1,36 @@
+# Production reverse proxy. Caddy gets and renews the HTTPS certificate for
+# $DOMAIN automatically (Let's Encrypt), and redirects HTTP to HTTPS.
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), interest-cohort=()"
+		-Server
+	}
+
+	# REST API, without the /api prefix.
+	handle_path /api/* {
+		reverse_proxy api:4000
+	}
+
+	# Realtime WebSockets; the room id is the last path segment. Hashing on the
+	# room keeps a room's clients on one instance when several are running.
+	handle /ws/* {
+		reverse_proxy realtime:1234 {
+			lb_policy query room
+			health_uri /health
+		}
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+}

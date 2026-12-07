@@ -1,0 +1,163 @@
+# Production stack for a single VPS.
+#   cd /opt/pairprep && docker compose -f docker-compose.prod.yml up -d
+# Reads .env next to this file (see infra/.env.production.example).
+name: pairprep
+
+x-restart: &restart
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: '10m', max-file: '5' }
+
+x-db-url: &db-url postgresql://pairprep:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/pairprep
+
+services:
+  caddy:
+    <<: *restart
+    image: docker.io/library/caddy:2-alpine
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [web, api, realtime]
+
+  web:
+    <<: *restart
+    image: ${IMAGE_REGISTRY:-ghcr.io/ziyadin23}/pairprep-web:${IMAGE_TAG:-latest}
+
+  api:
+    <<: *restart
+    image: ${IMAGE_REGISTRY:-ghcr.io/ziyadin23}/pairprep-api:${IMAGE_TAG:-latest}
+    environment:
+      DATABASE_URL: *db-url
+      REDIS_URL: redis://redis:6379
+      TOKEN_SECRET: ${TOKEN_SECRET:?set TOKEN_SECRET}
+      WEB_ORIGIN: https://${DOMAIN}
+      PISTON_URL: http://piston:2000
+      RUN_CONCURRENCY: ${RUN_CONCURRENCY:-4}
+      RUN_QUEUE_MAX: ${RUN_QUEUE_MAX:-50}
+      TRUST_PROXY: '1'
+    networks: [default, sandbox]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  realtime:
+    <<: *restart
+    image: ${IMAGE_REGISTRY:-ghcr.io/ziyadin23}/pairprep-realtime:${IMAGE_TAG:-latest}
+    environment:
+      DATABASE_URL: *db-url
+      REDIS_URL: redis://redis:6379
+      TOKEN_SECRET: ${TOKEN_SECRET}
+    stop_grace_period: 20s
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  migrate:
+    image: ${IMAGE_REGISTRY:-ghcr.io/ziyadin23}/pairprep-api:${IMAGE_TAG:-latest}
+    command:
+      [
+        'node',
+        'migrate/node_modules/prisma/build/index.js',
+        'migrate',
+        'deploy',
+        '--schema',
+        'migrate/prisma/schema.prisma',
+      ]
+    environment:
+      DATABASE_URL: *db-url
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  postgres:
+    <<: *restart
+    image: docker.io/library/postgres:17-alpine
+    environment:
+      POSTGRES_USER: pairprep
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: pairprep
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U pairprep']
+      interval: 5s
+      retries: 20
+
+  redis:
+    <<: *restart
+    image: docker.io/library/redis:7-alpine
+    command:
+      [
+        'redis-server',
+        '--appendonly',
+        'yes',
+        '--maxmemory',
+        '256mb',
+        '--maxmemory-policy',
+        'noeviction',
+      ]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      retries: 20
+
+  # The code runner. It lives only on the internal `sandbox` network, which has
+  # no route to the internet; only the API can reach it.
+  piston:
+    <<: *restart
+    image: ghcr.io/engineer-man/piston:latest
+    privileged: true
+    environment:
+      PISTON_RUN_TIMEOUT: '5000'
+      PISTON_RUN_CPU_TIME: '5000'
+      PISTON_COMPILE_TIMEOUT: '10000'
+      PISTON_COMPILE_CPU_TIME: '10000'
+      PISTON_RUN_MEMORY_LIMIT: '268435456'
+      PISTON_COMPILE_MEMORY_LIMIT: '536870912'
+      PISTON_OUTPUT_MAX_SIZE: '65536'
+      PISTON_MAX_PROCESS_COUNT: '64'
+      PISTON_MAX_OPEN_FILES: '256'
+      PISTON_MAX_FILE_SIZE: '10000000'
+      PISTON_DISABLE_NETWORKING: 'true'
+      PISTON_MAX_CONCURRENT_JOBS: '8'
+    volumes:
+      - piston-packages:/piston/packages
+    networks: [sandbox]
+
+  backup:
+    <<: *restart
+    image: docker.io/library/postgres:17-alpine
+    entrypoint: ['/bin/sh', '/backup.sh']
+    environment:
+      PGHOST: postgres
+      PGUSER: pairprep
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: pairprep
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ./backup/backup.sh:/backup.sh:ro
+      - ./backups:/backups
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+networks:
+  default: {}
+  sandbox:
+    internal: true
+
+volumes:
+  caddy-data:
+  caddy-config:
+  postgres-data:
+  redis-data:
+  piston-packages:
