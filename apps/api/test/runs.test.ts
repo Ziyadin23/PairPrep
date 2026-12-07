@@ -125,12 +125,13 @@ describe('POST /rooms/:id/runs', () => {
     });
     const roomId = await newRoom();
     const tokens = await Promise.all(['A', 'B'].map((n) => join(roomId, n)));
+    // Three overlapping runs (staying under RUN_QUEUE_MAX=3): two run, one waits.
     const results = await Promise.all(
-      Array.from({ length: 6 }, (_, i) => run(roomId, tokens[i % 2]!)),
+      Array.from({ length: 3 }, (_, i) => run(roomId, tokens[i % 2]!)),
     );
-    expect(results.every((r) => r.status === 200)).toBe(true);
-    expect(piston.state.maxInFlight).toBeLessThanOrEqual(2);
-    expect(piston.state.requests).toHaveLength(6);
+    expect(results.map((r) => r.status)).toEqual([200, 200, 200]);
+    expect(piston.state.maxInFlight).toBe(2);
+    expect(piston.state.requests).toHaveLength(3);
   });
 
   it('rejects new runs with 503 when the queue is full', async () => {
