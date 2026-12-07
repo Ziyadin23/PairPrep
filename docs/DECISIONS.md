@@ -128,3 +128,28 @@ Each entry: the decision, the alternatives considered, and why.
 
 - **Alternatives:** a collaborative Y.Text with its own binding.
 - **Why:** program input is short and rarely edited by two people at once. A plain string in the `meta` map with a textarea is far simpler.
+
+### D26. TypeScript runs on Piston's Node runtime after esbuild strips its types
+
+- **Alternatives:** Piston's TypeScript runtime; `typescript.transpileModule` in the API.
+- **Why:** Piston's TypeScript package runs `tsc *.ts` with defaults (ES5 target and library) that can't be changed, so `String.includes`, `Map` iteration and spreading a `Set` all fail to compile. esbuild only parses and re-prints the code, in microseconds, and never executes it; the sandboxed Node 20 runtime then runs modern JavaScript. Syntax errors are still reported as compile errors. Type errors are not, like most interview editors.
+
+### D27. Hidden test cases are generated from seeded generators and a reference solution
+
+- **Alternatives:** hand-written expected outputs for every case.
+- **Why:** writing large expected outputs by hand is error-prone (a unit test caught one wrong hand-written example while building the bank). Each problem keeps a few hand-written examples, checked against its reference solution in tests, plus deterministic generated cases that include edge cases and large inputs.
+
+### D28. A test submission runs each case separately and stops early on compile errors and timeouts
+
+- **Alternatives:** one sandbox run with a per-language harness that loops over all cases.
+- **Why:** separate runs give an honest pass or fail and a time for each case, with no harness to maintain for each language. Stopping after a compile error or timeout keeps a broken submission from costing up to 15 × 5 seconds.
+
+### D29. Anyone in the room can control the timer; only the host gets notes and hints
+
+- **Alternatives:** host-only timer.
+- **Why:** practice sessions often have no interviewer, so locking the timer to a host who may not be present would get in the way. Notes and hints are the interviewer's tools: notes stay on the API, and hints reach the room only when the host reveals them.
+
+### D30. Room creation limit is configurable (`ROOMS_PER_MINUTE`)
+
+- **Alternatives:** a fixed limit with a test-only bypass.
+- **Why:** the end-to-end suite creates more rooms from one address than a real user would. The same knob lets operators tune abuse protection without a code change.

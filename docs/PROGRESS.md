@@ -25,9 +25,16 @@
   - Tests: result mapping unit tests; API integration tests with a fake Piston (auth, validation, per-participant and per-room limits, concurrency cap, queue full, runner failure); sandbox tests against real Piston (infinite loop in Python and JS, sleep, huge output, fork bomb, sockets, DNS, fetch, memory, runtime error); Playwright run flow.
   - Threat model in the README.
 
+- **Phase 4 — Interview features:**
+  - Original problem bank of 13 problems (easy to hard) with examples, constraints, hints, reference solutions and seeded hidden tests; generated starter code for JS, TS and Python, and stdin templates for Java, C++ and Go.
+  - `GET /problems`, `GET /problems/:slug` (hints only with a host token), `GET /languages`, `POST /rooms/:id/submissions` (pass or fail per case; hidden cases never expose input or expected output), `GET`/`PUT /rooms/:id/notes` (host only).
+  - TypeScript runs on Node after esbuild strips types (Piston's TS runtime is stuck on ES5).
+  - Web: problem panel (picker, statement, examples, "Use starter code", revealed hints), Run tests with per-case results, shared timer, room chat, host-only interviewer panel (private notes with autosave, reveal hints).
+  - Tests: bank consistency (83 unit tests), problems, submissions and notes API tests, starter code solving a problem in real Piston (JS, TS, Python), timer logic, Playwright for problems, test runs, chat, timer and interviewer mode.
+
 ## Next
 
-- Phase 4 — Interview features: problem bank, hidden tests, timer, chat, interviewer mode.
+- Phase 5 — Scaling: Redis relay between realtime instances, load balancer, load test.
 
 ## Known issues
 

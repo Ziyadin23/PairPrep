@@ -31,7 +31,9 @@ Checks: `pnpm lint`, `pnpm typecheck`, `pnpm test`, and `pnpm --filter @pairprep
 
 User code is untrusted. PairPrep runs it only inside a self-hosted
 [Piston](https://github.com/engineer-man/piston) container. The API and realtime
-servers never evaluate, compile or spawn user code.
+servers never evaluate or spawn user code. The one transformation done outside
+the sandbox is stripping TypeScript types with esbuild, which parses and
+re-prints the code without running it.
 
 ```
 Run button → API (auth, validation, rate limits) → BullMQ queue → worker → Piston → isolate sandbox
