@@ -1,0 +1,32 @@
+{
+  "name": "pairprep",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Real-time pair-programming rooms for coding interview practice",
+  "license": "MIT",
+  "packageManager": "pnpm@9.15.9",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build:packages": "pnpm --filter \"./packages/*\" build",
+    "build": "pnpm -r build",
+    "dev": "pnpm build:packages && pnpm -r --parallel --filter \"./apps/*\" dev",
+    "lint": "eslint . && prettier --check .",
+    "format": "prettier --write .",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "db:migrate": "pnpm --filter @pairprep/db migrate:deploy",
+    "db:migrate:dev": "pnpm --filter @pairprep/db migrate:dev"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.0",
+    "@types/node": "^22.19.0",
+    "eslint": "^9.39.0",
+    "eslint-plugin-react-hooks": "^7",
+    "globals": "^16.5.0",
+    "prettier": "^3.6.0",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.75.0"
+  }
+}
