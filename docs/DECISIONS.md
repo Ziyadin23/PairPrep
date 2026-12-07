@@ -60,17 +60,21 @@ Each entry: the decision, the alternatives considered, and why.
 - **Why:** pnpm 10 blocks dependency build scripts unless they are approved one by one, which adds friction for Prisma, esbuild and SWC without benefiting a project this size.
 
 ### D12. Development compose file at the repository root
+
 - **Alternatives:** keep every compose file under `infra/`.
 - **Why:** `docker compose up -d` in a fresh clone is the first command people try. The scaling and production files live in `infra/`, because they are only used on purpose.
 
 ### D13. Name, room name and host key are entered on the landing page and kept in `localStorage`
+
 - **Alternatives:** a separate "choose a name" step after creating a room; cookies.
 - **Why:** creating a room and landing in it as host takes one form. Nothing identifying leaves the browser except the display name the user typed. A guest opening a link is asked for a name once, and it is remembered for later rooms.
 
 ### D14. Next.js standalone output is opt-in (`NEXT_OUTPUT=standalone`)
+
 - **Alternatives:** always build standalone.
 - **Why:** the Docker image wants the minimal standalone server, but `next start` (used by local runs and Playwright) refuses to serve a standalone build.
 
 ### D15. Bind mounts carry the SELinux `z` label
+
 - **Alternatives:** document a workaround for Fedora and RHEL hosts.
 - **Why:** without it, Podman and Docker on SELinux hosts cannot read the Postgres init script. The label does nothing on hosts without SELinux.
