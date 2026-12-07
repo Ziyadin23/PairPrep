@@ -57,6 +57,24 @@ export async function startRealtimeServer(options: StartOptions): Promise<Realti
       res.end(JSON.stringify({ status: 'ok', instance: config.INSTANCE_ID, ...registry.stats() }));
       return;
     }
+    if (req.url === '/stats') {
+      // Process figures for load tests and monitoring. No room or user details.
+      const cpu = process.cpuUsage();
+      const memory = process.memoryUsage();
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          instance: config.INSTANCE_ID,
+          ...registry.stats(),
+          rssBytes: memory.rss,
+          heapUsedBytes: memory.heapUsed,
+          cpuUserMicros: cpu.user,
+          cpuSystemMicros: cpu.system,
+          uptimeSeconds: process.uptime(),
+        }),
+      );
+      return;
+    }
     res.writeHead(404).end();
   });
 
