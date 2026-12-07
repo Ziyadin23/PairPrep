@@ -3,7 +3,7 @@ import { IndexeddbPersistence } from 'y-indexeddb';
 import type { Awareness } from 'y-protocols/awareness';
 import { WebsocketProvider } from 'y-websocket';
 import * as Y from 'yjs';
-import { REALTIME_URL } from './config';
+import { realtimeUrl } from './config';
 
 /** Presence each client publishes through the awareness protocol. */
 export interface PresenceUser {
@@ -46,8 +46,9 @@ export function createCollabSession(options: {
 }): CollabSession {
   const doc = new Y.Doc();
   const local = new IndexeddbPersistence(`pairprep:${options.roomId}`, doc);
-  const provider = new WebsocketProvider(REALTIME_URL, options.roomId, doc, {
-    params: { token: options.token },
+  const provider = new WebsocketProvider(realtimeUrl(), options.roomId, doc, {
+    // `room` lets the load balancer send everyone in a room to the same instance.
+    params: { room: options.roomId, token: options.token },
   });
   provider.awareness.setLocalStateField('user', options.user);
 

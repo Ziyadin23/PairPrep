@@ -1,0 +1,17 @@
+# Load balancer for the scaling test: two realtime instances.
+# Clients send ?room=<id>; hashing on it sends a room's clients to the same
+# instance, so each update is applied once instead of on every instance.
+# The Redis relay keeps rooms correct when they do span instances (rebalancing,
+# an instance going down).
+{
+	admin off
+	auto_https off
+}
+
+:8080 {
+	reverse_proxy realtime-1:1234 realtime-2:1234 {
+		lb_policy query room
+		health_uri /health
+		health_interval 5s
+	}
+}

@@ -1,0 +1,86 @@
+# Two realtime instances behind Caddy, for the Phase 5 load test.
+#   docker compose -f infra/docker-compose.scale.yml up -d --build
+# Clients connect to ws://localhost:8080; each instance's /stats is on :1235 and :1236.
+name: pairprep-scale
+
+x-realtime: &realtime
+  image: pairprep-realtime
+  build:
+    context: ..
+    dockerfile: apps/realtime/Dockerfile
+  environment: &realtime-env
+    DATABASE_URL: postgresql://pairprep:pairprep@postgres:5432/pairprep
+    REDIS_URL: redis://redis:6379
+    TOKEN_SECRET: ${TOKEN_SECRET:-loadtest-secret-0123456789abcdef}
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+    redis:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: docker.io/library/postgres:17-alpine
+    environment:
+      POSTGRES_USER: pairprep
+      POSTGRES_PASSWORD: pairprep
+      POSTGRES_DB: pairprep
+    ports:
+      - '5433:5432'
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U pairprep']
+      interval: 3s
+      retries: 20
+
+  redis:
+    image: docker.io/library/redis:7-alpine
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 3s
+      retries: 20
+
+  migrate:
+    image: pairprep-api
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    command:
+      [
+        'node',
+        'migrate/node_modules/prisma/build/index.js',
+        'migrate',
+        'deploy',
+        '--schema',
+        'migrate/prisma/schema.prisma',
+      ]
+    environment:
+      DATABASE_URL: postgresql://pairprep:pairprep@postgres:5432/pairprep
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  realtime-1:
+    <<: *realtime
+    environment:
+      <<: *realtime-env
+      INSTANCE_ID: rt1
+    ports:
+      - '1235:1234'
+
+  realtime-2:
+    <<: *realtime
+    environment:
+      <<: *realtime-env
+      INSTANCE_ID: rt2
+    ports:
+      - '1236:1234'
+
+  lb:
+    image: docker.io/library/caddy:2-alpine
+    volumes:
+      - ./Caddyfile.scale:/etc/caddy/Caddyfile:ro,z
+    ports:
+      - '8080:8080'
+    depends_on:
+      - realtime-1
+      - realtime-2
