@@ -1,0 +1,61 @@
+# Local development dependencies: Postgres, Redis and the Piston code runner.
+# Start with: docker compose up -d
+name: pairprep
+
+services:
+  postgres:
+    image: docker.io/library/postgres:17-alpine
+    environment:
+      POSTGRES_USER: pairprep
+      POSTGRES_PASSWORD: pairprep
+      POSTGRES_DB: pairprep
+    ports:
+      - '5432:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro,z
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U pairprep']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: docker.io/library/redis:7-alpine
+    command: ['redis-server', '--appendonly', 'yes']
+    ports:
+      - '6379:6379'
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  piston:
+    image: ghcr.io/engineer-man/piston:latest
+    # Piston needs privileged mode to create its per-run sandboxes (cgroups, namespaces).
+    privileged: true
+    environment:
+      PISTON_RUN_TIMEOUT: '5000'
+      PISTON_COMPILE_TIMEOUT: '10000'
+      PISTON_RUN_MEMORY_LIMIT: '268435456'
+      PISTON_COMPILE_MEMORY_LIMIT: '536870912'
+      PISTON_OUTPUT_MAX_SIZE: '65536'
+      PISTON_MAX_PROCESS_COUNT: '64'
+      PISTON_MAX_OPEN_FILES: '256'
+      PISTON_MAX_FILE_SIZE: '10000000'
+      PISTON_DISABLE_NETWORKING: 'true'
+      PISTON_MAX_CONCURRENT_JOBS: '8'
+    ports:
+      - '2000:2000'
+    volumes:
+      - piston-packages:/piston/packages
+    tmpfs:
+      - /piston/jobs:exec,uid=1000,gid=1000,mode=711
+
+volumes:
+  postgres-data:
+  redis-data:
+  piston-packages:
