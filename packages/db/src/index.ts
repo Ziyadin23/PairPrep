@@ -1,6 +1,6 @@
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient } from '../generated/client';
 
-export * from '@prisma/client';
+export * from '../generated/client';
 
 /** Creates a Prisma client. Each service creates one and reuses it. */
 export function createPrismaClient(url = process.env.DATABASE_URL): PrismaClient {

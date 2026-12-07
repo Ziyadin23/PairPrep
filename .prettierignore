@@ -8,3 +8,4 @@ test-results
 packages/db/prisma/migrations
 apps/web/public/monaco
 apps/web/next-env.d.ts
+packages/db/generated

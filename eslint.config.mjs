@@ -14,6 +14,7 @@ export default tseslint.config(
       '**/test-results/**',
       'apps/web/public/**',
       'apps/web/next-env.d.ts',
+      'packages/db/generated/**',
     ],
   },
   js.configs.recommended,
