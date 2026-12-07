@@ -1,0 +1,105 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Room {
+  id           String   @id @db.VarChar(32)
+  name         String   @db.VarChar(80)
+  hostKeyHash  String   @map("host_key_hash") @db.Char(64)
+  createdAt    DateTime @default(now()) @map("created_at")
+  lastActiveAt DateTime @default(now()) @map("last_active_at")
+
+  updates   DocUpdate[]
+  snapshots DocSnapshot[]
+  runs      CodeRun[]
+  note      HostNote?
+
+  @@map("rooms")
+}
+
+/// Append-only log of Yjs updates. `id` is a global sequence; order within a room is by id.
+/// Each row is a short batch of client updates merged together.
+model DocUpdate {
+  id        BigInt   @id @default(autoincrement())
+  roomId    String   @map("room_id") @db.VarChar(32)
+  data      Bytes
+  createdAt DateTime @default(now()) @map("created_at")
+  room      Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@index([roomId, id])
+  @@map("doc_updates")
+}
+
+/// Compacted document state: the merge of every DocUpdate of the room with id <= upToId.
+model DocSnapshot {
+  id        BigInt   @id @default(autoincrement())
+  roomId    String   @map("room_id") @db.VarChar(32)
+  upToId    BigInt   @map("up_to_id")
+  data      Bytes
+  createdAt DateTime @default(now()) @map("created_at")
+  room      Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, upToId])
+  @@map("doc_snapshots")
+}
+
+/// Metadata about one code run or test submission. Code and output are not stored.
+model CodeRun {
+  id            String    @id @default(uuid()) @db.Uuid
+  roomId        String    @map("room_id") @db.VarChar(32)
+  participantId String    @map("participant_id") @db.VarChar(32)
+  language      String    @db.VarChar(20)
+  kind          RunKind
+  status        RunStatus
+  exitCode      Int?      @map("exit_code")
+  durationMs    Int?      @map("duration_ms")
+  passed        Int?
+  total         Int?
+  createdAt     DateTime  @default(now()) @map("created_at")
+  room          Room      @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@index([roomId, createdAt])
+  @@map("code_runs")
+}
+
+/// The interviewer's private notes for a room, visible to the host only.
+model HostNote {
+  roomId    String   @id @map("room_id") @db.VarChar(32)
+  content   String   @default("")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  room      Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@map("host_notes")
+}
+
+/// Anonymous counters, one row per day and metric. No identifiers of any kind.
+model DailyMetric {
+  day    DateTime @db.Date
+  metric String   @db.VarChar(32)
+  value  Int      @default(0)
+
+  @@id([day, metric])
+  @@map("daily_metrics")
+}
+
+enum RunKind {
+  RUN
+  TEST
+}
+
+enum RunStatus {
+  OK
+  RUNTIME_ERROR
+  COMPILE_ERROR
+  TIMEOUT
+  OUTPUT_LIMIT
+  MEMORY_LIMIT
+  REJECTED
+  INTERNAL_ERROR
+}
