@@ -1,0 +1,23 @@
+node_modules/
+dist/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+.turbo/
+
+# env
+.env
+.env.*
+!.env.example
+
+# test artifacts
+playwright-report/
+test-results/
+blob-report/
+
+# editor / os
+.DS_Store
+.idea/
+.vscode/
+*.log
