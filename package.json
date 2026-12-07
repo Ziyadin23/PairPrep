@@ -15,7 +15,7 @@
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r test",
+    "test": "pnpm -r --workspace-concurrency=1 test",
     "db:migrate": "pnpm --filter @pairprep/db migrate:deploy",
     "db:migrate:dev": "pnpm --filter @pairprep/db migrate:dev"
   },
