@@ -52,7 +52,8 @@ export async function startRealtimeServer(options: StartOptions): Promise<Realti
   });
 
   const server = http.createServer((req, res) => {
-    if (req.url === '/health') {
+    // Also answers /ws/health, so the health check works through the proxy.
+    if (req.url === '/health' || req.url?.endsWith('/ws/health')) {
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ status: 'ok', instance: config.INSTANCE_ID, ...registry.stats() }));
       return;
