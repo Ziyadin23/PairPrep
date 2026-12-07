@@ -10,7 +10,8 @@
     "dev": "tsx watch src/main.ts",
     "start": "node dist/main.js",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "loadtest": "tsx scripts/loadtest.ts"
   },
   "dependencies": {
     "@pairprep/db": "workspace:*",
@@ -27,5 +28,8 @@
     "tsx": "^4.20.0",
     "vitest": "^4.1.0",
     "y-websocket": "^3"
-  }
+  },
+  "files": [
+    "dist"
+  ]
 }
