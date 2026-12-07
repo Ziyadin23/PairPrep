@@ -26,6 +26,8 @@ export interface RoomSession {
   session: JoinRoomResponse;
   /** Leave and pick a new display name. */
   rename: () => void;
+  /** Get a fresh token with the same name, for example after the old one expired. */
+  rejoin: () => void;
 }
 
 /**
@@ -111,6 +113,12 @@ export function RoomGate({
     rename: () => {
       clearSession(roomId);
       setState({ kind: 'needs-name', room: state.room });
+    },
+    rejoin: () => {
+      clearSession(roomId);
+      join(state.room, state.session.participant.name).catch(() =>
+        setState({ kind: 'needs-name', room: state.room }),
+      );
     },
   });
 }

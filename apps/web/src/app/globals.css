@@ -42,3 +42,25 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Remote cursors drawn by y-monaco. Per-person colours come from RemoteCursorStyles. */
+.yRemoteSelectionHead {
+  position: absolute;
+  box-sizing: border-box;
+  height: 100%;
+  border-left: 2px solid;
+}
+.yRemoteSelectionHead::after {
+  position: absolute;
+  top: -1.15em;
+  left: -2px;
+  padding: 0 4px;
+  border-radius: 3px 3px 3px 0;
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  color: #fff;
+  pointer-events: none;
+}
