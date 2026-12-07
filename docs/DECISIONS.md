@@ -78,3 +78,28 @@ Each entry: the decision, the alternatives considered, and why.
 
 - **Alternatives:** document a workaround for Fedora and RHEL hosts.
 - **Why:** without it, Podman and Docker on SELinux hosts cannot read the Postgres init script. The label does nothing on hosts without SELinux.
+
+### D16. The realtime service is native ESM (amends D3)
+
+- **Alternatives:** CommonJS like the API, with type workarounds for Yjs.
+- **Why:** `yjs`, `y-protocols` and `lib0` publish ESM type definitions, which TypeScript rejects from CommonJS code. As ESM, the service loads exactly one copy of Yjs, which Yjs requires. The API stays CommonJS for NestJS.
+
+### D17. The realtime server is written directly on `ws` + `y-protocols`
+
+- **Alternatives:** `@y/websocket-server` or Hocuspocus.
+- **Why:** persistence batching, compaction, token checks and the cross-instance relay (Phase 5) all hook into the update path. With about 300 lines of our own code, that path is explicit and testable. The browser still uses the stock `y-websocket` client, because the server speaks the standard protocol.
+
+### D18. Close code 4401 for bad tokens, with automatic rejoin
+
+- **Alternatives:** rejecting the HTTP upgrade with 401.
+- **Why:** browsers hide the status of a failed upgrade, so the client can't tell an expired token from a network error. Accepting the socket and closing it with 4401 lets the web app fetch a fresh token and reconnect quietly.
+
+### D19. Local copy in IndexedDB (`y-indexeddb`)
+
+- **Alternatives:** in-memory only.
+- **Why:** reconnect alone already keeps offline edits, but a reload or a closed tab while offline would lose them. IndexedDB keeps them until the next sync.
+
+### D20. Late messages from a closing socket still count
+
+- **Alternatives:** drop everything once a socket has closed.
+- **Why:** a client that types and immediately closes the tab sends its last update just before the close. Document updates are idempotent and safe to apply. Only presence updates from closed sockets are ignored, so departed users don't reappear.

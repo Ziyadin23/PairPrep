@@ -13,9 +13,14 @@
   - Tests: shared unit tests, API integration tests (Supertest, real Postgres and Redis), Playwright create/join flow.
   - GitHub Actions: lint, typecheck and tests with Postgres and Redis service containers, plus Playwright.
 
+- **Phase 2 — Collaborative editor:**
+  - `apps/realtime`: WebSocket server on `ws` + `y-protocols` speaking the standard y-websocket protocol; HMAC token check; per-connection message budget; heartbeat; batched append-only update log with compacted snapshots; rooms saved when empty and on shutdown; anonymous session counter.
+  - `apps/web`: self-hosted Monaco (core plus syntax highlighting for the six languages) bound with y-monaco; remote cursors with names; participant list; shared language selector; connection badge; IndexedDB copy for offline reloads; automatic rejoin when a token expires.
+  - Tests: realtime sync, concurrent edits, offline merge, presence, auth, persistence across restart, compaction, save on leave; Playwright two-context concurrent typing, presence, language sync, offline/reconnect, reload persistence.
+
 ## Next
 
-- Phase 2 — Collaborative editor: realtime server, Yjs sync, Monaco binding, presence, persistence.
+- Phase 3 — Code execution: run button, queue, Piston, limits, rate limits, sandbox tests.
 
 ## Known issues
 
