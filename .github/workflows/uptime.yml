@@ -1,0 +1,50 @@
+name: Uptime
+
+# Checks the live site every 15 minutes and keeps a single "Site is down" issue
+# open while it fails. Set the repository variable SITE_URL to enable it.
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  check:
+    if: vars.SITE_URL != ''
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check health endpoints
+        id: health
+        run: |
+          ok=true
+          for path in / /api/health /ws/health; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "${{ vars.SITE_URL }}$path" || echo 000)
+            echo "$path -> $code"
+            [ "$code" = "200" ] || ok=false
+          done
+          echo "ok=$ok" >> "$GITHUB_OUTPUT"
+      - name: Open or update the outage issue
+        if: steps.health.outputs.ok == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          number=$(gh issue list --label outage --state open --json number --jq '.[0].number')
+          if [ -z "$number" ]; then
+            gh label create outage --color B60205 --force
+            gh issue create --title "Site is down" --label outage \
+              --body "Health check failed at $(date -u +%FT%TZ) for ${{ vars.SITE_URL }}."
+          else
+            gh issue comment "$number" --body "Still failing at $(date -u +%FT%TZ)."
+          fi
+      - name: Close the outage issue when healthy again
+        if: steps.health.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for number in $(gh issue list --label outage --state open --json number --jq '.[].number'); do
+            gh issue close "$number" --comment "Healthy again at $(date -u +%FT%TZ)."
+          done
