@@ -1,0 +1,131 @@
+/**
+ * End-to-end checks of the sandbox: API → queue → real Piston. These need a
+ * running Piston with Python and Node installed, so they only run when
+ * SANDBOX_TESTS=1 (the CI "sandbox" job sets it).
+ */
+import { LIMITS, type RunResult } from '@pairprep/shared';
+import request from 'supertest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { resetState, startApp, type TestContext } from './helpers';
+
+const enabled = process.env.SANDBOX_TESTS === '1';
+
+describe.skipIf(!enabled)('sandbox (real Piston)', () => {
+  let ctx: TestContext;
+
+  beforeAll(async () => {
+    ctx = await startApp();
+  });
+  afterAll(async () => {
+    await ctx?.app.close();
+  });
+  beforeEach(async () => {
+    await resetState(ctx);
+  });
+
+  async function runCode(
+    language: string,
+    code: string,
+  ): Promise<{ result: RunResult; ms: number }> {
+    const room = await request(ctx.server).post('/rooms').send({});
+    const roomId = room.body.room.id as string;
+    const join = await request(ctx.server)
+      .post(`/rooms/${roomId}/join`)
+      .send({ displayName: 'Tester' });
+    const started = Date.now();
+    const res = await request(ctx.server)
+      .post(`/rooms/${roomId}/runs`)
+      .set('authorization', `Bearer ${join.body.token}`)
+      .send({ language, code });
+    expect(res.status).toBe(200);
+    return { result: res.body as RunResult, ms: Date.now() - started };
+  }
+
+  it('runs ordinary code', async () => {
+    const { result } = await runCode('python', 'print(sum(range(10)))');
+    expect(result).toMatchObject({ status: 'OK', stdout: '45\n', exitCode: 0 });
+  });
+
+  it('stops an infinite loop at the 5 second limit (Python)', async () => {
+    const { result, ms } = await runCode('python', 'while True:\n    pass');
+    expect(result.status).toBe('TIMEOUT');
+    expect(result.durationMs).toBeGreaterThanOrEqual(4900);
+    expect(ms).toBeLessThan(10_000);
+  });
+
+  it('stops an infinite loop at the 5 second limit (JavaScript)', async () => {
+    const { result } = await runCode('javascript', 'while (true) {}');
+    expect(result.status).toBe('TIMEOUT');
+  });
+
+  it('stops a sleeping program at the wall-clock limit', async () => {
+    const { result } = await runCode('python', 'import time\ntime.sleep(60)');
+    expect(result.status).toBe('TIMEOUT');
+  });
+
+  it('cuts off huge output at the output cap', async () => {
+    const { result, ms } = await runCode('python', 'while True:\n    print("x" * 1000)');
+    expect(result.status).toBe('OUTPUT_LIMIT');
+    expect(result.truncated).toBe(true);
+    expect(new TextEncoder().encode(result.stdout).length).toBeLessThanOrEqual(
+      LIMITS.outputMaxBytes,
+    );
+    expect(ms).toBeLessThan(10_000);
+  });
+
+  it('contains a fork bomb with the process limit, and the sandbox keeps working', async () => {
+    const { result, ms } = await runCode('python', 'import os\nwhile True:\n    os.fork()');
+    expect(result.status).not.toBe('OK');
+    expect(ms).toBeLessThan(10_000);
+
+    const after = await runCode('python', 'print("still fine")');
+    expect(after.result).toMatchObject({ status: 'OK', stdout: 'still fine\n' });
+  });
+
+  it('blocks network access (Python sockets)', async () => {
+    const code = [
+      'import socket',
+      'try:',
+      '    socket.create_connection(("1.1.1.1", 80), timeout=2)',
+      '    print("connected")',
+      'except OSError as e:',
+      '    print("blocked:", type(e).__name__)',
+    ].join('\n');
+    const { result } = await runCode('python', code);
+    expect(result.stdout).not.toContain('connected');
+    expect(result.stdout).toContain('blocked');
+  });
+
+  it('blocks DNS lookups', async () => {
+    const code = [
+      'import socket',
+      'try:',
+      '    print(socket.gethostbyname("example.com"))',
+      'except OSError as e:',
+      '    print("blocked:", type(e).__name__)',
+    ].join('\n');
+    const { result } = await runCode('python', code);
+    expect(result.stdout).toContain('blocked');
+  });
+
+  it('blocks network access (JavaScript fetch)', async () => {
+    const code = `fetch('http://1.1.1.1').then(() => console.log('connected'), (e) => console.log('blocked', e.cause?.code ?? e.message));`;
+    const { result } = await runCode('javascript', code);
+    expect(result.stdout).not.toContain('connected');
+    expect(result.stdout).toContain('blocked');
+  });
+
+  it('kills a program that exceeds the memory limit', async () => {
+    const { result } = await runCode(
+      'python',
+      'a = []\nwhile True:\n    a.append(bytearray(10_000_000))',
+    );
+    expect(result.status).toBe('MEMORY_LIMIT');
+  });
+
+  it('reports runtime errors with stderr', async () => {
+    const { result } = await runCode('python', 'raise ValueError("boom")');
+    expect(result.status).toBe('RUNTIME_ERROR');
+    expect(result.stderr).toContain('ValueError: boom');
+  });
+});
