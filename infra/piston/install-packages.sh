@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Installs the language runtimes PairPrep uses into a running Piston instance.
+# (TypeScript runs on the Node runtime after the API strips its types.)
 # Usage: infra/piston/install-packages.sh [piston-url] [language ...]
 #   With languages given (for example: python node), installs only those.
 # Installing needs outbound network access from the Piston container; running code does not.
@@ -10,7 +11,6 @@ shift || true
 ONLY=("$@")
 PACKAGES=(
   "node 20.11.1"
-  "typescript 5.0.3"
   "python 3.12.0"
   "java 15.0.2"
   "gcc 10.2.0"

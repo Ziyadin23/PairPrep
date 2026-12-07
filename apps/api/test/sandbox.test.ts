@@ -3,7 +3,12 @@
  * running Piston with Python and Node installed, so they only run when
  * SANDBOX_TESTS=1 (the CI "sandbox" job sets it).
  */
-import { LIMITS, type RunResult } from '@pairprep/shared';
+import {
+  LIMITS,
+  type ProblemDetail,
+  type RunResult,
+  type SubmissionResult,
+} from '@pairprep/shared';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { resetState, startApp, type TestContext } from './helpers';
@@ -127,5 +132,63 @@ describe.skipIf(!enabled)('sandbox (real Piston)', () => {
     const { result } = await runCode('python', 'raise ValueError("boom")');
     expect(result.status).toBe('RUNTIME_ERROR');
     expect(result.stderr).toContain('ValueError: boom');
+  });
+
+  describe('generated starter code solves problems once filled in', () => {
+    const solutions = {
+      python: [
+        '    # Write your solution here\n    pass',
+        [
+          '    stack = []',
+          '    pairs = {")": "(", "]": "[", "}": "{"}',
+          '    for ch in text:',
+          '        if ch in "([{":',
+          '            stack.append(ch)',
+          '        elif not stack or stack.pop() != pairs[ch]:',
+          '            return False',
+          '    return not stack',
+        ].join('\n'),
+      ],
+      javascript: [
+        '  // Write your solution here',
+        `  const stack = [];
+  const pairs = { ')': '(', ']': '[', '}': '{' };
+  for (const ch of text) {
+    if ('([{'.includes(ch)) stack.push(ch);
+    else if (stack.pop() !== pairs[ch]) return false;
+  }
+  return stack.length === 0;`,
+      ],
+      typescript: [
+        '  // Write your solution here',
+        `  const stack: string[] = [];
+  const pairs: Record<string, string> = { ')': '(', ']': '[', '}': '{' };
+  for (const ch of text) {
+    if ('([{'.includes(ch)) stack.push(ch);
+    else if (stack.pop() !== pairs[ch]) return false;
+  }
+  return stack.length === 0;`,
+      ],
+    } as const;
+
+    it.each(Object.keys(solutions) as (keyof typeof solutions)[])('%s', async (language) => {
+      const problem = (await request(ctx.server).get('/problems/bracket-balance'))
+        .body as ProblemDetail;
+      const [placeholder, body] = solutions[language];
+      const code = problem.starterCode[language]!.replace(placeholder, body);
+      expect(code).not.toBe(problem.starterCode[language]);
+
+      const room = await request(ctx.server).post('/rooms').send({});
+      const join = await request(ctx.server)
+        .post(`/rooms/${room.body.room.id}/join`)
+        .send({ displayName: 'Tester' });
+      const res = await request(ctx.server)
+        .post(`/rooms/${room.body.room.id}/submissions`)
+        .set('authorization', `Bearer ${join.body.token}`)
+        .send({ language, code, problemSlug: 'bracket-balance' });
+      const result = res.body as SubmissionResult;
+      expect(result.cases.filter((c) => !c.passed)).toEqual([]);
+      expect(result.passed).toBe(result.total);
+    });
   });
 });

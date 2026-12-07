@@ -101,3 +101,12 @@ describe('mapPistonResponse', () => {
     expect(mapPistonResponse(response({ status: 'XX', code: null })).status).toBe('INTERNAL_ERROR');
   });
 });
+
+describe('TypeScript', () => {
+  it('is sent to the Node runtime as JavaScript', () => {
+    expect(buildPistonRequest({ language: 'typescript', code: '' })).toMatchObject({
+      language: 'javascript',
+      files: [{ name: 'main.js' }],
+    });
+  });
+});

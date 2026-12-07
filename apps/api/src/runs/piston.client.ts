@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { RunResult } from '@pairprep/shared';
+import { type Message, transformSync } from 'esbuild';
 import { APP_CONFIG, type AppConfig } from '../config';
 import {
   buildPistonRequest,
@@ -22,6 +23,11 @@ export class PistonClient {
   constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {}
 
   async execute(req: ExecuteRequest): Promise<RunResult> {
+    if (req.language === 'typescript') {
+      const stripped = stripTypes(req.code);
+      if ('error' in stripped) return compileError(stripped.error);
+      req = { ...req, code: stripped.code };
+    }
     let res: Response;
     try {
       res = await fetch(`${this.config.PISTON_URL}/api/v2/execute`, {
@@ -52,6 +58,35 @@ export class PistonClient {
       return false;
     }
   }
+}
+
+/**
+ * Removes TypeScript syntax with esbuild. This only parses the code; it is never
+ * executed here. Piston's own TypeScript runtime compiles for ES5 with no way to
+ * change it, which breaks ordinary modern code such as iterating a Map.
+ */
+function stripTypes(code: string): { code: string } | { error: string } {
+  try {
+    return { code: transformSync(code, { loader: 'ts', format: 'cjs', target: 'node20' }).code };
+  } catch (err) {
+    const errors = (err as { errors?: Message[] }).errors ?? [];
+    const text = errors
+      .map((e) => `main.ts:${e.location?.line ?? 0}:${e.location?.column ?? 0}: ${e.text}`)
+      .join('\n');
+    return { error: text || String(err) };
+  }
+}
+
+function compileError(message: string): RunResult {
+  return {
+    status: 'COMPILE_ERROR',
+    stdout: '',
+    stderr: message,
+    exitCode: null,
+    signal: null,
+    durationMs: 0,
+    truncated: false,
+  };
 }
 
 function internalError(message: string): RunResult {

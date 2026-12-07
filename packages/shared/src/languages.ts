@@ -1,4 +1,8 @@
-/** Languages a room can use. `piston` is the runtime name Piston expects. */
+/**
+ * Languages a room can use. `piston` is the runtime name Piston expects.
+ * TypeScript is converted to JavaScript (types stripped) before it is sent to
+ * Piston's Node runtime, so it gets modern Node semantics.
+ */
 export const LANGUAGES = [
   {
     id: 'javascript',
@@ -11,8 +15,8 @@ export const LANGUAGES = [
     id: 'typescript',
     label: 'TypeScript',
     monaco: 'typescript',
-    piston: 'typescript',
-    file: 'main.ts',
+    piston: 'javascript',
+    file: 'main.js',
   },
   { id: 'python', label: 'Python', monaco: 'python', piston: 'python', file: 'main.py' },
   { id: 'java', label: 'Java', monaco: 'java', piston: 'java', file: 'Main.java' },
