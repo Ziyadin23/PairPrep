@@ -32,9 +32,17 @@
   - Web: problem panel (picker, statement, examples, "Use starter code", revealed hints), Run tests with per-case results, shared timer, room chat, host-only interviewer panel (private notes with autosave, reveal hints).
   - Tests: bank consistency (83 unit tests), problems, submissions and notes API tests, starter code solving a problem in real Piston (JS, TS, Python), timer logic, Playwright for problems, test runs, chat, timer and interviewer mode.
 
+- **Phase 5 — Scaling:**
+  - Redis pub/sub relay between realtime instances (updates, awareness, sync requests for rooms loaded on another instance); updates stored once, by the receiving instance.
+  - Connection counts per instance in Redis (with TTL), feeding a daily anonymous `peak_concurrent` metric; `/stats` endpoint with process CPU and memory.
+  - Dockerfiles for web, api and realtime (`pnpm deploy`, Next standalone); Prisma client generated inside `packages/db`; web uses relative `/api` and `/ws`.
+  - `infra/docker-compose.scale.yml`: two realtime instances behind Caddy with room-affinity balancing.
+  - Load-test script and report (`docs/LOAD_TEST.md`): up to 1,000 connections and about 1,900 keystrokes/s, p50 2.3 ms, p95 14 ms, all rooms converged; failover with an instance stopped mid-test lost no text.
+  - Tests: relay sync, concurrent edits across instances, cross-instance presence, unflushed updates reaching a newly loaded instance, store-once, connection totals.
+
 ## Next
 
-- Phase 5 — Scaling: Redis relay between realtime instances, load balancer, load test.
+- Phase 6 — Replay and analytics.
 
 ## Known issues
 

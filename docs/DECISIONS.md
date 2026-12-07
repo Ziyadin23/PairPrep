@@ -153,3 +153,23 @@ Each entry: the decision, the alternatives considered, and why.
 
 - **Alternatives:** a fixed limit with a test-only bypass.
 - **Why:** the end-to-end suite creates more rooms from one address than a real user would. The same knob lets operators tune abuse protection without a code change.
+
+### D31. Redis pub/sub relay with one channel per room and a sync request on load
+
+- **Alternatives:** sticky sessions (all clients of a room on one instance); y-redis; a shared Redis stream per room.
+- **Why:** with pub/sub, any instance can serve any client, so the load balancer needs no room-aware routing and an instance can be drained at any time. Instances subscribe only to rooms they have loaded. A newly loaded instance asks the others for updates that are not in Postgres yet, by sending its state vector. Pub/sub is fire-and-forget, but a lost message is not lost text: Yjs sync step 1/2 on the next reconnect fills any gap, and the originating instance has stored the update.
+
+### D32. Each update is stored by the instance whose client sent it
+
+- **Alternatives:** a leader per room; every instance stores everything (Yjs is idempotent).
+- **Why:** no coordination is needed and the replay log has no duplicates. Compaction may run on several instances, which `@@unique([roomId, upToId])` makes harmless.
+
+### D33. Prisma client generated inside `packages/db`; images built with `pnpm deploy`
+
+- **Alternatives:** generate into `node_modules/@prisma/client`; copy the whole workspace into images.
+- **Why:** `pnpm deploy --prod` produces a self-contained directory for one service with only its production dependencies. The generated client (with the musl engine for Alpine) is part of the `@pairprep/db` package, so it is copied too. The Prisma CLI is a production dependency of `@pairprep/db`, so the API image can run `migrate deploy`.
+
+### D34. The web image uses relative endpoints (`/api`, `/ws`)
+
+- **Alternatives:** bake the public domain into the build.
+- **Why:** one image runs on any domain, because the browser resolves `/api` and `/ws` against the page origin and Caddy routes them. This also avoids CORS in production.

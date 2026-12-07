@@ -297,12 +297,16 @@ Run button → POST /rooms/:id/runs → rate limits (Redis token buckets)
 
 ## 9. Scaling (Phase 5)
 
-Realtime instances are stateless apart from their in-memory doc cache.
-They sit behind Caddy (round robin, no sticky sessions needed). Each instance
-subscribes to `room:<id>` while it has clients in that room and relays three
-message kinds: `update`, `awareness` and `sync-request`. A small header
-`{ instanceId, kind }` makes each instance ignore its own messages. Each update
-is persisted only by the instance whose client produced it.
+Realtime instances keep only an in-memory cache of the rooms they serve. They
+sit behind Caddy, which hashes the `room` query parameter, so a room's clients
+usually share one instance and each update is applied once. Correctness does not
+depend on that routing. Each instance subscribes to `pairprep:room:<id>` while it
+has the room loaded, and relays three message kinds: `update`, `awareness` and
+`sync-request`. A small header `{ kind, instanceId }` lets an instance ignore its
+own messages. Each update is stored only by the instance whose client produced
+it. When an instance loads a room, it publishes its state vector, and peers
+reply with whatever it lacks that has not reached Postgres yet. Results are in
+[LOAD_TEST.md](./LOAD_TEST.md).
 
 ## 10. Analytics (anonymous)
 
