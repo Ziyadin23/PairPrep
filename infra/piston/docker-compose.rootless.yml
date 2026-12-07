@@ -1,0 +1,7 @@
+# Overlay for rootless Podman/Docker, where the cpuset cgroup controller is not delegated:
+#   docker compose -f docker-compose.yml -f infra/piston/docker-compose.rootless.yml up -d piston
+services:
+  piston:
+    entrypoint: ['/rootless-entrypoint.sh']
+    volumes:
+      - ./infra/piston/rootless-entrypoint.sh:/rootless-entrypoint.sh:ro,z

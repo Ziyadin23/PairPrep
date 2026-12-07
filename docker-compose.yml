@@ -35,11 +35,13 @@ services:
 
   piston:
     image: ghcr.io/engineer-man/piston:latest
-    # Piston needs privileged mode to create its per-run sandboxes (cgroups, namespaces).
+    # Piston needs privileged mode to create its isolate sandboxes (cgroup v2, namespaces).
     privileged: true
     environment:
       PISTON_RUN_TIMEOUT: '5000'
+      PISTON_RUN_CPU_TIME: '5000'
       PISTON_COMPILE_TIMEOUT: '10000'
+      PISTON_COMPILE_CPU_TIME: '10000'
       PISTON_RUN_MEMORY_LIMIT: '268435456'
       PISTON_COMPILE_MEMORY_LIMIT: '536870912'
       PISTON_OUTPUT_MAX_SIZE: '65536'
@@ -52,8 +54,6 @@ services:
       - '2000:2000'
     volumes:
       - piston-packages:/piston/packages
-    tmpfs:
-      - /piston/jobs:exec,uid=1000,gid=1000,mode=711
 
 volumes:
   postgres-data:
