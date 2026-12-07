@@ -1,6 +1,14 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { RunKind, RunStatus } from '@pairprep/db';
-import type { RunInput, RunResult, TokenClaims } from '@pairprep/shared';
+import type {
+  RunInput,
+  RunResult,
+  SubmissionInput,
+  SubmissionResult,
+  TokenClaims,
+} from '@pairprep/shared';
+import { NotFoundException } from '@nestjs/common';
+import { ProblemsService } from '../problems/problems.service';
 import { AnalyticsService } from '../analytics/analytics.service';
 import { PrismaService } from '../common/prisma.service';
 import { RateLimitService } from '../ratelimit/ratelimit.service';
@@ -16,6 +24,7 @@ export class RunsService {
     private readonly rateLimit: RateLimitService,
     private readonly prisma: PrismaService,
     private readonly analytics: AnalyticsService,
+    private readonly problems: ProblemsService,
   ) {}
 
   async run(claims: TokenClaims, ip: string, input: RunInput): Promise<RunResult> {
@@ -24,6 +33,19 @@ export class RunsService {
     await this.record(claims, 'RUN', input.language, result.status, {
       exitCode: result.exitCode,
       durationMs: result.durationMs,
+    });
+    return result;
+  }
+
+  async submit(claims: TokenClaims, ip: string, input: SubmissionInput): Promise<SubmissionResult> {
+    if (!this.problems.exists(input.problemSlug)) throw new NotFoundException('Problem not found');
+    await this.rateLimit.enforce(runBuckets(claims, ip));
+    const result = await this.queue.run({ kind: 'test', ...input });
+    const worst = result.cases.find((c) => !c.passed && c.status !== 'OK')?.status ?? 'OK';
+    await this.record(claims, 'TEST', input.language, worst, {
+      passed: result.passed,
+      total: result.total,
+      durationMs: result.cases.reduce((sum, c) => sum + c.durationMs, 0),
     });
     return result;
   }
