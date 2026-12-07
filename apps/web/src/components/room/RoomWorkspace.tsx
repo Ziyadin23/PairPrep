@@ -143,6 +143,13 @@ function Workspace({
             <span data-testid="my-name">{session.participant.name}</span>
             {isHost && <span className="rounded bg-ink/5 px-1.5 text-xs text-ink-soft">host</span>}
           </button>
+          <Link
+            href={`/r/${room.id}/replay`}
+            target="_blank"
+            className="text-sm font-medium text-ink-soft hover:text-ink"
+          >
+            Replay
+          </Link>
           <CopyLinkButton roomId={room.id} />
         </div>
       </header>
