@@ -1,8 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
 
 /**
- * End-to-end tests run against built apps. Postgres and Redis must be running
- * (docker compose up -d postgres redis) and migrations applied.
+ * End-to-end tests run against built apps. Postgres, Redis and Piston (with
+ * Python installed) must be running, and migrations applied.
  */
 const env = {
   DATABASE_URL:
@@ -10,6 +10,7 @@ const env = {
   REDIS_URL: process.env.REDIS_URL ?? 'redis://localhost:6379',
   TOKEN_SECRET: process.env.TOKEN_SECRET ?? 'e2e-token-secret-0123456789abcdef',
   WEB_ORIGIN: 'http://localhost:3000',
+  PISTON_URL: process.env.PISTON_URL ?? 'http://localhost:2000',
   NEXT_TELEMETRY_DISABLED: '1',
   ROOM_IDLE_MS: '1000',
 };
