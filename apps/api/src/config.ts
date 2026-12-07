@@ -15,6 +15,8 @@ const envSchema = z.object({
     .enum(['0', '1', 'true', 'false'])
     .default('1')
     .transform((v) => v === '1' || v === 'true'),
+  /** Rooms one IP address can create per minute (also the burst size). */
+  ROOMS_PER_MINUTE: z.coerce.number().int().min(1).default(10),
   TRUST_PROXY: z
     .enum(['0', '1', 'true', 'false'])
     .default('0')
