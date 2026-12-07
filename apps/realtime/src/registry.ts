@@ -1,0 +1,97 @@
+import type { DocStore } from './persistence.js';
+import type { Relay } from './relay.js';
+import { Room } from './room.js';
+
+export interface RegistryOptions {
+  flushIntervalMs: number;
+  compactThreshold: number;
+  roomIdleMs: number;
+  log: (message: string) => void;
+}
+
+/**
+ * Keeps one Room per room ID in memory while it has clients (plus a short idle
+ * period), and makes sure a room is fully saved before it is loaded again.
+ */
+export class RoomRegistry {
+  private readonly rooms = new Map<string, Room>();
+  private readonly closing = new Map<string, Promise<void>>();
+  private readonly idleTimers = new Map<string, NodeJS.Timeout>();
+
+  constructor(
+    private readonly store: DocStore,
+    private readonly relay: Relay,
+    private readonly options: RegistryOptions,
+  ) {}
+
+  get(roomId: string): Room {
+    const existing = this.rooms.get(roomId);
+    if (existing) {
+      this.cancelIdle(roomId);
+      return existing;
+    }
+    const room = new Room(
+      roomId,
+      this.store,
+      this.relay,
+      {
+        flushIntervalMs: this.options.flushIntervalMs,
+        compactThreshold: this.options.compactThreshold,
+        onEmpty: (r) => this.scheduleUnload(r),
+        log: this.options.log,
+      },
+      this.closing.get(roomId),
+    );
+    this.rooms.set(roomId, room);
+    room.ready.catch((err) => {
+      this.options.log(`room ${roomId}: failed to load: ${String(err)}`);
+      if (this.rooms.get(roomId) === room) this.rooms.delete(roomId);
+      void room.destroy().catch(() => undefined);
+    });
+    return room;
+  }
+
+  forEach(fn: (room: Room) => void): void {
+    this.rooms.forEach(fn);
+  }
+
+  stats(): { rooms: number; connections: number } {
+    let connections = 0;
+    this.rooms.forEach((r) => (connections += r.connectionCount));
+    return { rooms: this.rooms.size, connections };
+  }
+
+  /** Saves and unloads every room. */
+  async closeAll(): Promise<void> {
+    for (const room of [...this.rooms.values()]) this.unload(room, true);
+    await Promise.all(this.closing.values());
+  }
+
+  private scheduleUnload(room: Room): void {
+    this.cancelIdle(room.id);
+    this.idleTimers.set(
+      room.id,
+      setTimeout(() => this.unload(room), this.options.roomIdleMs),
+    );
+  }
+
+  private cancelIdle(roomId: string): void {
+    const timer = this.idleTimers.get(roomId);
+    if (timer) clearTimeout(timer);
+    this.idleTimers.delete(roomId);
+  }
+
+  private unload(room: Room, force = false): void {
+    this.cancelIdle(room.id);
+    if (!force && room.connectionCount > 0) return;
+    if (this.rooms.get(room.id) !== room) return;
+    this.rooms.delete(room.id);
+    const done: Promise<void> = room
+      .destroy()
+      .catch((err) => this.options.log(`room ${room.id}: error while closing: ${String(err)}`))
+      .finally(() => {
+        if (this.closing.get(room.id) === done) this.closing.delete(room.id);
+      });
+    this.closing.set(room.id, done);
+  }
+}
