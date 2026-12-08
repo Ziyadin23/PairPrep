@@ -95,8 +95,11 @@ enum RunKind {
   TEST
 }
 
+/// Statuses of runs and test submissions. WRONG_ANSWER is only used for test
+/// submissions where every case ran but some printed the wrong output.
 enum RunStatus {
   OK
+  WRONG_ANSWER
   RUNTIME_ERROR
   COMPILE_ERROR
   TIMEOUT
