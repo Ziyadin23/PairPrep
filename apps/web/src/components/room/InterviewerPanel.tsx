@@ -1,6 +1,6 @@
 'use client';
 
-import { LIMITS, type ProblemDetail } from '@pairprep/shared';
+import { LIMITS, type ProblemDetail, truncateUtf8 } from '@pairprep/shared';
 import { useEffect, useRef, useState } from 'react';
 import type * as Y from 'yjs';
 import { api } from '@/lib/api';
@@ -24,6 +24,7 @@ export function InterviewerPanel({
 }) {
   const [notes, setNotes] = useState<string | null>(null);
   const [save, setSave] = useState<SaveState>('idle');
+  const [clipped, setClipped] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   const revealed = useYArray(hints);
 
@@ -37,7 +38,11 @@ export function InterviewerPanel({
     );
   }, [roomId, token]);
 
-  function onNotesChange(value: string) {
+  function onNotesChange(next: string) {
+    // The server limits notes in UTF-8 bytes, not characters.
+    const limited = truncateUtf8(next, LIMITS.notesMaxBytes);
+    const value = limited.text;
+    setClipped(limited.truncated);
     setNotes(value);
     setSave('saving');
     window.clearTimeout(timer.current);
@@ -78,12 +83,16 @@ export function InterviewerPanel({
           id="host-notes"
           className="min-h-40 resize-y rounded-md border border-board-edge bg-white p-2 leading-relaxed focus:border-marker-blue focus:outline-none"
           placeholder="How is the candidate approaching the problem? Communication, edge cases, complexity…"
-          maxLength={LIMITS.notesMaxBytes}
           value={notes ?? ''}
           disabled={notes === null}
           onChange={(e) => onNotesChange(e.target.value)}
           data-testid="host-notes"
         />
+        {clipped && (
+          <p className="text-xs text-marker-red" role="status" data-testid="notes-limit">
+            Notes are limited to {LIMITS.notesMaxBytes / 1024} KB. The rest was cut off.
+          </p>
+        )}
       </section>
 
       <section className="flex flex-col gap-2">

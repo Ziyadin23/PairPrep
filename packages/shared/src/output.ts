@@ -34,11 +34,21 @@ function tryParseJson(text: string): { ok: true; value: unknown } | { ok: false 
   }
 }
 
+const encoder = new TextEncoder();
+
+/**
+ * Length of a string in UTF-8 bytes, the unit the server's size limits use.
+ * Works in browsers too (unlike `Buffer.byteLength`).
+ */
+export function utf8Length(text: string): number {
+  return encoder.encode(text).length;
+}
+
 /** Truncates a string so that its UTF-8 encoding fits in `maxBytes`. */
 export function truncateUtf8(text: string, maxBytes: number): { text: string; truncated: boolean } {
-  const bytes = Buffer.byteLength(text, 'utf8');
+  const bytes = utf8Length(text);
   if (bytes <= maxBytes) return { text, truncated: false };
-  const encoded = new TextEncoder().encode(text).slice(0, maxBytes);
+  const encoded = encoder.encode(text).slice(0, maxBytes);
   // `fatal: false` drops a trailing partial character instead of throwing.
   return {
     text: new TextDecoder('utf-8', { fatal: false }).decode(encoded).replace(/�$/, ''),

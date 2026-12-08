@@ -2,8 +2,7 @@ import { z } from 'zod';
 import { LANGUAGE_IDS } from './languages';
 import { LIMITS } from './limits';
 import { ROOM_ID_PATTERN } from './ids';
-
-const byteLength = (s: string) => new TextEncoder().encode(s).length;
+import { utf8Length as byteLength } from './output';
 
 export const roomIdSchema = z.string().regex(ROOM_ID_PATTERN, 'Invalid room id');
 
