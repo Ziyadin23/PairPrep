@@ -110,6 +110,16 @@ test('interviewer mode: private notes and revealing hints', async ({ browser }) 
   await host.page.getByTestId('host-notes').fill('Asked about greedy first. Good catch on -1.');
   await expect(host.page.getByTestId('notes-status')).toHaveText('Saved');
 
+  // Switching tabs before the autosave fires keeps the edit and still saves it.
+  await host.page.getByTestId('host-notes').press('End');
+  await host.page.getByTestId('host-notes').pressSequentially(' Fast.');
+  await host.page.getByTestId('tab-chat').click();
+  await host.page.getByTestId('tab-interviewer').click();
+  await expect(host.page.getByTestId('host-notes')).toHaveValue(
+    'Asked about greedy first. Good catch on -1. Fast.',
+  );
+  await expect(host.page.getByTestId('notes-status')).toHaveText('Saved');
+
   await expect(guest.page.getByTestId('revealed-hints')).toHaveCount(0);
   await host.page.getByTestId('reveal-hint-0').click();
   await expect(guest.page.getByTestId('revealed-hints')).toContainText('biggest coin');
@@ -119,7 +129,7 @@ test('interviewer mode: private notes and revealing hints', async ({ browser }) 
   await host.page.reload();
   await host.page.getByTestId('tab-interviewer').click();
   await expect(host.page.getByTestId('host-notes')).toHaveValue(
-    'Asked about greedy first. Good catch on -1.',
+    'Asked about greedy first. Good catch on -1. Fast.',
   );
   await expect(guest.page.getByText('Asked about greedy first')).toHaveCount(0);
 

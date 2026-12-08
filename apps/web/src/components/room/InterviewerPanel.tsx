@@ -1,57 +1,33 @@
 'use client';
 
 import { LIMITS, type ProblemDetail, truncateUtf8 } from '@pairprep/shared';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import type * as Y from 'yjs';
-import { api } from '@/lib/api';
+import type { HostNotes } from '@/lib/useHostNotes';
 import { useYArray } from '@/lib/yhooks';
 import { Button } from '../ui';
 import type { RevealedHint } from './ProblemPanel';
 
-type SaveState = 'idle' | 'saving' | 'saved' | 'error';
-
 /** Host-only tools: private notes (stored by the API) and hints to reveal to the room. */
 export function InterviewerPanel({
-  roomId,
-  token,
+  notes: hostNotes,
   problem,
   hints,
 }: {
-  roomId: string;
-  token: string;
+  /** Owned by the workspace, so it survives switching tabs. */
+  notes: HostNotes;
   problem: ProblemDetail | undefined;
   hints: Y.Array<RevealedHint>;
 }) {
-  const [notes, setNotes] = useState<string | null>(null);
-  const [save, setSave] = useState<SaveState>('idle');
+  const { content: notes, state: save } = hostNotes;
   const [clipped, setClipped] = useState(false);
-  const timer = useRef<number | undefined>(undefined);
   const revealed = useYArray(hints);
-
-  useEffect(() => {
-    api.getNotes(roomId, token).then(
-      (n) => setNotes(n.content),
-      () => {
-        setNotes('');
-        setSave('error');
-      },
-    );
-  }, [roomId, token]);
 
   function onNotesChange(next: string) {
     // The server limits notes in UTF-8 bytes, not characters.
     const limited = truncateUtf8(next, LIMITS.notesMaxBytes);
-    const value = limited.text;
     setClipped(limited.truncated);
-    setNotes(value);
-    setSave('saving');
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => {
-      api.saveNotes(roomId, token, value).then(
-        () => setSave('saved'),
-        () => setSave('error'),
-      );
-    }, 700);
+    hostNotes.change(limited.text);
   }
 
   const isRevealed = (index: number) =>

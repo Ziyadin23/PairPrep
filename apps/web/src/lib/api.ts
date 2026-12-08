@@ -82,10 +82,12 @@ export const api = {
     apiFetch<ProblemDetail>(`/problems/${slug}`, { token }),
   getNotes: (roomId: string, token: string) =>
     apiFetch<{ content: string; updatedAt: string | null }>(`/rooms/${roomId}/notes`, { token }),
-  saveNotes: (roomId: string, token: string, content: string) =>
+  /** `keepalive` lets the request finish while the page is closing. */
+  saveNotes: (roomId: string, token: string, content: string, options?: { keepalive?: boolean }) =>
     apiFetch<{ content: string; updatedAt: string }>(`/rooms/${roomId}/notes`, {
       method: 'PUT',
       token,
       body: JSON.stringify({ content }),
+      keepalive: options?.keepalive,
     }),
 };

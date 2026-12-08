@@ -16,6 +16,7 @@ import { RemoteCursorStyles } from '@/components/editor/RemoteCursorStyles';
 import { api, ApiError } from '@/lib/api';
 import type { CollabSession } from '@/lib/collab';
 import { useCollab } from '@/lib/useCollab';
+import { useHostNotes } from '@/lib/useHostNotes';
 import { useProblem, useProblemList } from '@/lib/useProblem';
 import { useRunner } from '@/lib/useRunner';
 import { useConnectionStatus, usePeers, useYArray, useYMapValue } from '@/lib/yhooks';
@@ -58,6 +59,7 @@ function Workspace({
   collab,
 }: RoomSession & { collab: CollabSession }) {
   const isHost = session.participant.role === 'host';
+  const notes = useHostNotes(room.id, session.token, isHost);
   const peers = usePeers(collab.awareness);
   const { status, synced } = useConnectionStatus(collab.provider);
 
@@ -251,12 +253,7 @@ function Workspace({
             )}
             <div className="min-h-0 flex-1">
               {isHost && sideTab === 'interviewer' ? (
-                <InterviewerPanel
-                  roomId={room.id}
-                  token={session.token}
-                  problem={problem}
-                  hints={hints}
-                />
+                <InterviewerPanel notes={notes} problem={problem} hints={hints} />
               ) : (
                 <ChatPanel chat={chat} me={session.participant} />
               )}
