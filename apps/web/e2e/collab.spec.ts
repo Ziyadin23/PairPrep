@@ -8,6 +8,10 @@ test('two people typing at the same time end with identical text', async ({ brow
   // Give each person their own line to type on.
   await focusEditor(host.page);
   await host.page.keyboard.type('first');
+  // Close the suggestion list if it opened, or Enter would accept a suggestion
+  // instead of starting a new line (it opens only once the language service
+  // has loaded, so this is timing-dependent).
+  await host.page.keyboard.press('Escape');
   await host.page.keyboard.press('Enter');
   await host.page.keyboard.type('second');
   await expect.poll(() => sharedText(guest.page)).toBe('first\nsecond');
