@@ -54,7 +54,8 @@ export const historyQuerySchema = z.object({
   after: z
     .string()
     .regex(/^\d{1,19}$/)
-    .refine((s) => BigInt(s) <= BIGINT_MAX, 'Cursor is out of range')
+    // zod runs this even when the regex fails, so only parse digit strings.
+    .refine((s) => !/^\d+$/.test(s) || BigInt(s) <= BIGINT_MAX, 'Cursor is out of range')
     .optional(),
   limit: z.coerce.number().int().min(1).max(5000).default(1000),
 });
