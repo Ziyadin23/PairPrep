@@ -141,22 +141,19 @@ describe('access control', () => {
     expect(await closeCode(c)).toBe(4401);
   });
 
+  it('does not count a session per connection', async () => {
+    const roomId = await createRoom(prisma);
+    const token = tokenFor(roomId);
+    // The same participant reconnecting, or opening a second tab.
+    await synced(open(roomId, token));
+    await synced(open(roomId, token));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(await prisma.dailyMetric.count({ where: { metric: 'sessions' } })).toBe(0);
+  });
+
   it('rejects an expired token', async () => {
     const roomId = await createRoom(prisma);
     const c = open(roomId, tokenFor(roomId, 'Ada', -10));
     expect(await closeCode(c)).toBe(4401);
-  });
-
-  it('counts sessions anonymously', async () => {
-    const roomId = await createRoom(prisma);
-    const a = open(roomId);
-    await synced(a);
-    let value = 0;
-    for (let i = 0; i < 50 && value === 0; i++) {
-      const metric = await prisma.dailyMetric.findFirst({ where: { metric: 'sessions' } });
-      value = metric?.value ?? 0;
-      if (value === 0) await new Promise((r) => setTimeout(r, 20));
-    }
-    expect(value).toBe(1);
   });
 });
