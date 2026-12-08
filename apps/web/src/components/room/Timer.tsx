@@ -3,24 +3,33 @@
 import type { TimerState } from '@pairprep/shared';
 import { useEffect, useState } from 'react';
 import type * as Y from 'yjs';
+import { serverNow, syncServerClock } from '@/lib/serverClock';
 import { formatClock, freshTimer, pause, remainingMs, start } from '@/lib/timer';
 import { useYMapValue } from '@/lib/yhooks';
 
 const DURATIONS = [15, 30, 45, 60];
 
-/** A countdown shared by the whole room. Anyone can start, pause or reset it. */
+/**
+ * A countdown shared by the whole room. Anyone can start, pause or reset it.
+ * Its times are in server time (see serverClock), so browsers whose clocks
+ * are set differently still show the same time left.
+ */
 export function Timer({ meta }: { meta: Y.Map<unknown> }) {
   const timer = useYMapValue<TimerState>(meta, 'timer') ?? freshTimer();
   const running = timer.startedAt !== null;
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => serverNow());
+
+  useEffect(() => {
+    void syncServerClock().then(() => setNow(serverNow()));
+  }, []);
 
   useEffect(() => {
     if (!running) return;
-    const id = window.setInterval(() => setNow(Date.now()), 250);
+    const id = window.setInterval(() => setNow(serverNow()), 250);
     return () => window.clearInterval(id);
   }, [running]);
 
-  const left = remainingMs(timer, running ? now : Date.now());
+  const left = remainingMs(timer, running ? now : serverNow());
   const done = running && left === 0;
   const fresh = !running && timer.remainingMs === timer.durationMs;
   const set = (next: TimerState) => meta.set('timer', next);
@@ -50,7 +59,7 @@ export function Timer({ meta }: { meta: Y.Map<unknown> }) {
       )}
       <button
         className="h-7 rounded px-2 text-xs font-semibold text-slate-200 hover:bg-panel-line"
-        onClick={() => set(running ? pause(timer, Date.now()) : start(timer, Date.now()))}
+        onClick={() => set(running ? pause(timer, serverNow()) : start(timer, serverNow()))}
         data-testid="timer-toggle"
       >
         {running ? 'Pause' : fresh ? 'Start timer' : 'Resume'}

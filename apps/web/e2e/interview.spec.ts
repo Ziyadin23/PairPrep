@@ -98,6 +98,28 @@ test('the timer is shared', async ({ browser }) => {
   await guest.context.close();
 });
 
+test('the timer shows the same time on browsers whose clocks differ', async ({ browser }) => {
+  const host = await createRoom(browser, 'Ada');
+  // The guest's clock is two minutes fast.
+  const guest = await joinRoom(browser, host.url, 'Grace', { clockOffsetMs: 120_000 });
+  const seconds = (text: string) => {
+    const [m, s] = text.split(':').map(Number);
+    return m! * 60 + s!;
+  };
+
+  await host.page.getByTestId('timer-toggle').click();
+  await expect(guest.page.getByTestId('timer-toggle')).toHaveText('Pause');
+  await guest.page.waitForTimeout(1500);
+  const [hostLeft, guestLeft] = await Promise.all([
+    host.page.getByTestId('timer-display').textContent(),
+    guest.page.getByTestId('timer-display').textContent(),
+  ]);
+  expect(Math.abs(seconds(hostLeft!) - seconds(guestLeft!))).toBeLessThanOrEqual(2);
+
+  await host.context.close();
+  await guest.context.close();
+});
+
 test('interviewer mode: private notes and revealing hints', async ({ browser }) => {
   const host = await createRoom(browser, 'Ada');
   const guest = await joinRoom(browser, host.url, 'Grace');
