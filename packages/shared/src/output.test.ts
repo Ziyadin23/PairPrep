@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeOutput, outputsMatch, truncateUtf8 } from './output';
+import { normalizeOutput, outputsMatch, truncateUtf8, utf8Length } from './output';
 
 describe('output comparison', () => {
   it('ignores trailing whitespace and line endings', () => {
@@ -29,5 +29,15 @@ describe('truncateUtf8', () => {
     expect(truncated).toBe(true);
     expect(text).toBe('aé');
     expect(new TextEncoder().encode(text).length).toBeLessThanOrEqual(5);
+  });
+});
+
+describe('utf8Length', () => {
+  it('counts bytes, not characters', () => {
+    expect(utf8Length('abc')).toBe(3);
+    expect(utf8Length('é')).toBe(2);
+    expect(utf8Length('€')).toBe(3);
+    expect(utf8Length('😀')).toBe(4);
+    expect(utf8Length('é'.repeat(10_000))).toBe(20_000);
   });
 });
