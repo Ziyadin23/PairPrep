@@ -5,6 +5,7 @@ import { Room } from './room.js';
 export interface RegistryOptions {
   flushIntervalMs: number;
   compactThreshold: number;
+  maxRoomBytes: number;
   roomIdleMs: number;
   log: (message: string) => void;
 }
@@ -37,6 +38,7 @@ export class RoomRegistry {
       {
         flushIntervalMs: this.options.flushIntervalMs,
         compactThreshold: this.options.compactThreshold,
+        maxRoomBytes: this.options.maxRoomBytes,
         onEmpty: (r) => this.scheduleUnload(r),
         log: this.options.log,
       },

@@ -54,14 +54,19 @@ export async function createRoom(prisma: PrismaClient): Promise<string> {
   return id;
 }
 
-export function tokenFor(roomId: string, name = 'Ada', expInSeconds = 3600): string {
+export function tokenFor(
+  roomId: string,
+  name = 'Ada',
+  expInSeconds = 3600,
+  extra: { pid?: string; role?: 'host' | 'guest' } = {},
+): string {
   return signToken(
     {
       rid: roomId,
-      pid: randomId(),
+      pid: extra.pid ?? randomId(),
       name,
       color: '#2457d6',
-      role: 'guest',
+      role: extra.role ?? 'guest',
       exp: Math.floor(Date.now() / 1000) + expInSeconds,
     },
     SECRET,

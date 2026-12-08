@@ -79,11 +79,65 @@ export interface SubmissionResult {
   cases: TestCaseResult[];
 }
 
-/** What the shared output panel shows; stored in the Yjs `output` map. */
+/**
+ * A JSON payload signed by the API (Ed25519, key from `GET /signing-key`).
+ * Anyone can write to the shared document, so data that must come from the
+ * server (run results, revealed hints) travels signed, and browsers show it
+ * only after checking the signature. `payload` is the exact signed JSON text.
+ */
+export interface SignedPayload {
+  payload: string;
+  signature: string;
+}
+
+/** Signed by the API for each run or test submission. `by` comes from the caller's token. */
+export type ResultAttestation =
+  | {
+      v: 1;
+      type: 'run';
+      rid: string;
+      by: string;
+      at: number;
+      language: LanguageId;
+      result: RunResult;
+    }
+  | {
+      v: 1;
+      type: 'test';
+      rid: string;
+      by: string;
+      at: number;
+      language: LanguageId;
+      result: SubmissionResult;
+    };
+
+/** Signed by the API for each hint it gives a room's host, so the host can reveal it. */
+export interface HintAttestation {
+  v: 1;
+  type: 'hint';
+  rid: string;
+  slug: string;
+  index: number;
+  text: string;
+}
+
+/** API responses for runs and submissions: the result plus its signed copy for the room. */
+export type SignedRunResult = RunResult & { signed: SignedPayload };
+export type SignedSubmissionResult = SubmissionResult & { signed: SignedPayload };
+
+/**
+ * What the shared output panel shows; stored in the Yjs `output` map. Results
+ * are shown from the signed payload only; `error` is a message from the
+ * browser that made the request (shown as plain text).
+ */
 export type SharedOutput =
-  | { kind: 'run'; by: string; at: number; language: LanguageId; result: RunResult }
-  | { kind: 'test'; by: string; at: number; language: LanguageId; result: SubmissionResult }
+  | { kind: 'result'; signed: SignedPayload }
   | { kind: 'error'; by: string; at: number; message: string };
+
+/** A hint the host revealed, stored in the Yjs `hints` array. */
+export interface RevealedHint {
+  signed: SignedPayload;
+}
 
 export type Difficulty = 'easy' | 'medium' | 'hard';
 
@@ -111,6 +165,8 @@ export interface ProblemDetail extends ProblemSummary {
   hiddenTestCount: number;
   /** Present only for the room host. */
   hints?: string[];
+  /** Present only for the room host: each hint signed for the host's room, ready to reveal. */
+  signedHints?: SignedPayload[];
 }
 
 export interface ChatMessage {

@@ -3,8 +3,12 @@ import * as awarenessProtocol from 'y-protocols/awareness';
 import { WebSocket } from 'ws';
 import * as Y from 'yjs';
 import type { DocStore } from './persistence.js';
+import * as decoding from 'lib0/decoding';
 import {
+  carriesDocUpdate,
+  decodeAwarenessUpdate,
   encodeAwareness,
+  encodeAwarenessEntries,
   encodeSyncStep1,
   encodeUpdate,
   handleMessage,
@@ -34,6 +38,8 @@ interface Connection {
 export interface RoomOptions {
   flushIntervalMs: number;
   compactThreshold: number;
+  /** Once the room's stored updates reach this size, clients can no longer add to it. */
+  maxRoomBytes: number;
   onEmpty: (room: Room) => void;
   log: (message: string) => void;
 }
@@ -54,6 +60,9 @@ export class Room {
   private sinceSnapshot = 0;
   private lastTouch = 0;
   private destroyed = false;
+  /** Bytes of document updates stored for this room (loaded plus written since). */
+  private storedBytes = 0;
+  private fullLogged = false;
 
   constructor(
     readonly id: string,
@@ -78,6 +87,7 @@ export class Room {
     await previous.catch(() => undefined);
     const { updates, sinceSnapshot } = await this.store.load(this.id);
     this.sinceSnapshot = sinceSnapshot;
+    this.storedBytes = updates.reduce((sum, u) => sum + u.length, 0);
     if (updates.length > 0) Y.applyUpdate(this.doc, Y.mergeUpdates(updates), ORIGIN_LOAD);
 
     await this.relay.join(this.id, {
@@ -176,13 +186,65 @@ export class Room {
     // A message can be processed just after its socket closed. Its document
     // changes still count, but stale presence from a closed client must not return.
     if (!this.conns.has(conn.ws) && data[0] === MESSAGE_AWARENESS) return;
+    if (carriesDocUpdate(data) && this.storedBytes >= this.options.maxRoomBytes) {
+      // A size cap, so one client cannot grow a room (and its stored history) without limit.
+      if (!this.fullLogged) {
+        this.options.log(`room ${this.id}: size limit reached, ignoring further edits`);
+        this.fullLogged = true;
+      }
+      return;
+    }
     try {
+      if (data[0] === MESSAGE_AWARENESS) {
+        this.receiveAwareness(conn, data);
+        return;
+      }
       const reply = handleMessage(data, this.doc, this.awareness, conn.ws);
       if (reply) this.send(conn.ws, reply);
     } catch (err) {
       this.options.log(`room ${this.id}: dropping connection after bad message: ${String(err)}`);
       conn.ws.close(1003, 'Bad message');
     }
+  }
+
+  /**
+   * Applies a client's presence update after making it honest: a connection
+   * may only change awareness states it owns (or new ones), and the `user`
+   * shown to others always comes from its token, not from the client. So no
+   * one can appear as someone else, claim the host role, or remove others.
+   */
+  private receiveAwareness(conn: Connection, data: Uint8Array): void {
+    const decoder = decoding.createDecoder(data);
+    decoding.readVarUint(decoder); // message type
+    const entries = decodeAwarenessUpdate(decoding.readVarUint8Array(decoder));
+    const { pid, name, color, role } = conn.claims;
+    const allowed = entries
+      .filter((e) => this.mayWriteAwareness(conn, e.clientId))
+      .map((e) => ({
+        ...e,
+        state: e.state && { ...e.state, user: { id: pid, name, color, role } },
+      }));
+    if (allowed.length === 0) return;
+    awarenessProtocol.applyAwarenessUpdate(
+      this.awareness,
+      encodeAwarenessEntries(allowed),
+      conn.ws,
+    );
+  }
+
+  private mayWriteAwareness(conn: Connection, clientId: number): boolean {
+    if (conn.clientIds.has(clientId)) return true;
+    for (const other of this.conns.values()) {
+      if (!other.clientIds.has(clientId)) continue;
+      // The same participant on a new socket (a reconnect whose old socket has
+      // not closed yet) takes its state over; anyone else is refused.
+      if (other.claims.pid !== conn.claims.pid) return false;
+      other.clientIds.delete(clientId);
+      conn.clientIds.add(clientId);
+      return true;
+    }
+    // A state nobody here owns is a client on another instance: hands off.
+    return !this.awareness.getStates().has(clientId);
   }
 
   private removeConnection(ws: WebSocket): void {
@@ -209,6 +271,7 @@ export class Room {
     // Store and relay only what a local client wrote. Loaded updates are already
     // stored, and relayed ones were stored by the instance that received them.
     if (origin instanceof WebSocket) {
+      this.storedBytes += update.length;
       this.pending.push(update);
       this.scheduleFlush();
       this.relay.publishUpdate(this.id, update);

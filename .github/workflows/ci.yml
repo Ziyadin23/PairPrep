@@ -70,6 +70,8 @@ jobs:
       DATABASE_URL: postgresql://pairprep:pairprep@localhost:5432/pairprep
       REDIS_URL: redis://localhost:6379
       PISTON_URL: http://localhost:2000
+      # Exposes the window.__pairprep handle the tests use (never set for real builds).
+      NEXT_PUBLIC_E2E: '1'
     steps:
       - uses: actions/checkout@v7
       - name: Start Piston

@@ -12,6 +12,7 @@
     "e2e": "playwright test"
   },
   "dependencies": {
+    "@noble/curves": "^2",
     "@pairprep/shared": "workspace:*",
     "lib0": "^0.2.120",
     "monaco-editor": "^0.55",

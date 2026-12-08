@@ -5,7 +5,7 @@ import {
   DEFAULT_LANGUAGE,
   getLanguage,
   type LanguageId,
-  type SharedOutput,
+  type RevealedHint,
 } from '@pairprep/shared';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -16,6 +16,7 @@ import type { CollabSession } from '@/lib/collab';
 import { useCollab } from '@/lib/useCollab';
 import { useProblem, useProblemList } from '@/lib/useProblem';
 import { useRunner } from '@/lib/useRunner';
+import { useVerifiedHints } from '@/lib/useVerified';
 import { useConnectionStatus, usePeers, useYArray, useYMapValue } from '@/lib/yhooks';
 import { Button } from '../ui';
 import { ChatPanel } from './ChatPanel';
@@ -25,10 +26,9 @@ import { InterviewerPanel } from './InterviewerPanel';
 import { LanguageSelect } from './LanguageSelect';
 import { OutputPanel } from './OutputPanel';
 import { Participants } from './Participants';
-import { ProblemPanel, type RevealedHint } from './ProblemPanel';
+import { ProblemPanel } from './ProblemPanel';
 import type { RoomSession } from './RoomGate';
 import { StdinBox } from './StdinBox';
-import { TestResults } from './TestResults';
 import { Timer } from './Timer';
 
 export function RoomWorkspace(props: RoomSession) {
@@ -69,7 +69,8 @@ function Workspace({
   const problems = useProblemList();
   const { detail: problem, loading, error } = useProblem(problemSlug, session.token);
   const hints = collab.doc.getArray<RevealedHint>('hints');
-  const revealedHints = useYArray(hints);
+  const hintEntries = useYArray(hints);
+  const revealedHints = useVerifiedHints(hintEntries, room.id);
   const chat = collab.doc.getArray<ChatMessage>('chat');
 
   const wide = useWideScreen();
@@ -90,14 +91,14 @@ function Workspace({
   const runCode = () => {
     if (runner.busy) return;
     const stdin = (collab.meta.get('stdin') as string | undefined) ?? '';
-    void runner.execute('run', language, () =>
+    void runner.execute('run', () =>
       api.run(room.id, session.token, { language, code: collab.code.toString(), stdin }),
     );
   };
 
   const runTests = () => {
     if (runner.busy || !problemSlug) return;
-    void runner.execute('test', language, () =>
+    void runner.execute('test', () =>
       api.submit(room.id, session.token, {
         language,
         code: collab.code.toString(),
@@ -213,11 +214,12 @@ function Workspace({
               <StdinBox meta={collab.meta} />
             </div>
             <div className="min-w-0 flex-1">
-              <OutputPanel running={runner.running} busy={runner.busy} latest={runner.latest}>
-                {(output: SharedOutput) =>
-                  output.kind === 'test' ? <TestResults output={output} /> : null
-                }
-              </OutputPanel>
+              <OutputPanel
+                roomId={room.id}
+                running={runner.running}
+                busy={runner.busy}
+                latest={runner.latest}
+              />
             </div>
           </div>
         </main>
@@ -254,6 +256,7 @@ function Workspace({
                   token={session.token}
                   problem={problem}
                   hints={hints}
+                  revealed={revealedHints}
                 />
               ) : (
                 <ChatPanel chat={chat} me={session.participant} />

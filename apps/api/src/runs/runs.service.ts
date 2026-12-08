@@ -1,16 +1,18 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { RunKind, RunStatus } from '@pairprep/db';
 import type {
+  ResultAttestation,
   RunInput,
-  RunResult,
+  SignedRunResult,
+  SignedSubmissionResult,
   SubmissionInput,
-  SubmissionResult,
   TokenClaims,
 } from '@pairprep/shared';
 import { NotFoundException } from '@nestjs/common';
 import { ProblemsService } from '../problems/problems.service';
 import { AnalyticsService } from '../analytics/analytics.service';
 import { PrismaService } from '../common/prisma.service';
+import { SigningService } from '../common/signing.service';
 import { RateLimitService } from '../ratelimit/ratelimit.service';
 import { runBuckets } from './run-limits';
 import { RunQueue } from './run-queue';
@@ -25,19 +27,24 @@ export class RunsService {
     private readonly prisma: PrismaService,
     private readonly analytics: AnalyticsService,
     private readonly problems: ProblemsService,
+    private readonly signing: SigningService,
   ) {}
 
-  async run(claims: TokenClaims, ip: string, input: RunInput): Promise<RunResult> {
+  async run(claims: TokenClaims, ip: string, input: RunInput): Promise<SignedRunResult> {
     await this.rateLimit.enforce(runBuckets(claims, ip));
     const result = await this.queue.run({ kind: 'run', ...input });
     await this.record(claims, 'RUN', input.language, result.status, {
       exitCode: result.exitCode,
       durationMs: result.durationMs,
     });
-    return result;
+    return { ...result, signed: this.attest(claims, 'run', input.language, result) };
   }
 
-  async submit(claims: TokenClaims, ip: string, input: SubmissionInput): Promise<SubmissionResult> {
+  async submit(
+    claims: TokenClaims,
+    ip: string,
+    input: SubmissionInput,
+  ): Promise<SignedSubmissionResult> {
     if (!this.problems.exists(input.problemSlug)) throw new NotFoundException('Problem not found');
     await this.rateLimit.enforce(runBuckets(claims, ip));
     const result = await this.queue.run({ kind: 'test', ...input });
@@ -47,7 +54,28 @@ export class RunsService {
       total: result.total,
       durationMs: result.cases.reduce((sum, c) => sum + c.durationMs, 0),
     });
-    return result;
+    return { ...result, signed: this.attest(claims, 'test', input.language, result) };
+  }
+
+  /**
+   * Signs the result for the participant's room, so that browsers can tell a
+   * real result from one written into the shared document by hand.
+   */
+  private attest<T extends ResultAttestation['type']>(
+    claims: TokenClaims,
+    type: T,
+    language: ResultAttestation['language'],
+    result: Extract<ResultAttestation, { type: T }>['result'],
+  ) {
+    return this.signing.sign({
+      v: 1,
+      type,
+      rid: claims.rid,
+      by: claims.name,
+      at: Date.now(),
+      language,
+      result,
+    });
   }
 
   /** Stores run metadata (never code or output) and bumps the anonymous counter. */

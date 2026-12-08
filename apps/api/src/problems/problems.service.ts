@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import type { ProblemDetail, ProblemSummary } from '@pairprep/shared';
+import type { HintAttestation, ProblemDetail, ProblemSummary } from '@pairprep/shared';
+import { SigningService } from '../common/signing.service';
 import { PROBLEMS } from './bank';
 import { starterCode } from './starter';
 import type { ProblemDefinition } from './types';
@@ -32,6 +33,8 @@ export class ProblemsService {
     PROBLEMS.map((p) => [p.slug, load(p)]),
   );
 
+  constructor(private readonly signing: SigningService) {}
+
   list(): ProblemSummary[] {
     return [...this.problems.values()].map(({ definition: d }) => ({
       slug: d.slug,
@@ -41,11 +44,22 @@ export class ProblemsService {
     }));
   }
 
-  get(slug: string, options: { includeHints: boolean }): ProblemDetail {
+  /**
+   * With `hintsForRoom` (the host's room), includes the hints, each also
+   * signed for that room so the host can reveal it.
+   */
+  get(slug: string, options: { hintsForRoom: string | null }): ProblemDetail {
     const problem = this.find(slug);
-    return options.includeHints
-      ? { ...problem.detail, hints: problem.definition.hints }
-      : problem.detail;
+    const rid = options.hintsForRoom;
+    if (!rid) return problem.detail;
+    const hints = problem.definition.hints;
+    return {
+      ...problem.detail,
+      hints,
+      signedHints: hints.map((text, index) =>
+        this.signing.sign({ v: 1, type: 'hint', rid, slug, index, text } satisfies HintAttestation),
+      ),
+    };
   }
 
   /** Example cases first (shown to users), then hidden ones. */

@@ -21,7 +21,7 @@ export class ProblemsController {
   @Get('problems/:slug')
   get(@Param('slug') slug: string, @Req() req: Request) {
     const claims = optionalParticipant(req, this.config.TOKEN_SECRET);
-    return this.problems.get(slug, { includeHints: claims?.role === 'host' });
+    return this.problems.get(slug, { hintsForRoom: claims?.role === 'host' ? claims.rid : null });
   }
 
   @Get('languages')

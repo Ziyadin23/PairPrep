@@ -5,9 +5,9 @@ import type {
   ProblemSummary,
   RoomInfo,
   RunInput,
-  RunResult,
+  SignedRunResult,
+  SignedSubmissionResult,
   SubmissionInput,
-  SubmissionResult,
 } from '@pairprep/shared';
 import { API_URL } from './config';
 
@@ -65,17 +65,18 @@ export const api = {
       body: JSON.stringify({ displayName, hostKey }),
     }),
   run: (roomId: string, token: string, body: RunInput) =>
-    apiFetch<RunResult>(`/rooms/${roomId}/runs`, {
+    apiFetch<SignedRunResult>(`/rooms/${roomId}/runs`, {
       method: 'POST',
       token,
       body: JSON.stringify(body),
     }),
   submit: (roomId: string, token: string, body: SubmissionInput) =>
-    apiFetch<SubmissionResult>(`/rooms/${roomId}/submissions`, {
+    apiFetch<SignedSubmissionResult>(`/rooms/${roomId}/submissions`, {
       method: 'POST',
       token,
       body: JSON.stringify(body),
     }),
+  getSigningKey: () => apiFetch<{ alg: 'Ed25519'; publicKey: string }>('/signing-key'),
   listProblems: () => apiFetch<ProblemSummary[]>('/problems'),
   /** With a host token the response includes hints. */
   getProblem: (slug: string, token?: string) =>

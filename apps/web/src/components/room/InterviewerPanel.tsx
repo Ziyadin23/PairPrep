@@ -1,12 +1,15 @@
 'use client';
 
-import { LIMITS, type ProblemDetail } from '@pairprep/shared';
+import {
+  type HintAttestation,
+  LIMITS,
+  type ProblemDetail,
+  type RevealedHint,
+} from '@pairprep/shared';
 import { useEffect, useRef, useState } from 'react';
 import type * as Y from 'yjs';
 import { api } from '@/lib/api';
-import { useYArray } from '@/lib/yhooks';
 import { Button } from '../ui';
-import type { RevealedHint } from './ProblemPanel';
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
@@ -16,16 +19,18 @@ export function InterviewerPanel({
   token,
   problem,
   hints,
+  revealed,
 }: {
   roomId: string;
   token: string;
   problem: ProblemDetail | undefined;
   hints: Y.Array<RevealedHint>;
+  /** Hints already revealed, with valid signatures. */
+  revealed: HintAttestation[];
 }) {
   const [notes, setNotes] = useState<string | null>(null);
   const [save, setSave] = useState<SaveState>('idle');
   const timer = useRef<number | undefined>(undefined);
-  const revealed = useYArray(hints);
 
   useEffect(() => {
     api.getNotes(roomId, token).then(
@@ -100,8 +105,12 @@ export function InterviewerPanel({
               <Button
                 variant="secondary"
                 className="h-8 self-start text-xs"
-                disabled={isRevealed(index)}
-                onClick={() => hints.push([{ slug: problem.slug, index, text: hint }])}
+                disabled={isRevealed(index) || !problem.signedHints?.[index]}
+                onClick={() => {
+                  // The API signed this hint for the room, so guests can trust it.
+                  const signed = problem.signedHints?.[index];
+                  if (signed) hints.push([{ signed }]);
+                }}
                 data-testid={`reveal-hint-${index}`}
               >
                 {isRevealed(index) ? 'Shown to the room' : 'Show to the room'}

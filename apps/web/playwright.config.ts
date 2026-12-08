@@ -2,7 +2,8 @@ import { defineConfig, devices } from '@playwright/test';
 
 /**
  * End-to-end tests run against built apps. Postgres, Redis and Piston (with
- * Python installed) must be running, and migrations applied.
+ * Python installed) must be running, and migrations applied. Build the web app
+ * with NEXT_PUBLIC_E2E=1, which exposes the `window.__pairprep` test handle.
  */
 const env = {
   DATABASE_URL:

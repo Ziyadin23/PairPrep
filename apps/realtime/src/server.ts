@@ -30,7 +30,8 @@ export interface StartOptions {
     | 'COMPACT_THRESHOLD'
     | 'ROOM_IDLE_MS'
     | 'INSTANCE_ID'
-  >;
+  > &
+    Partial<Pick<RealtimeConfig, 'MAX_ROOM_BYTES'>>;
   prisma: PrismaClient;
   relay?: Relay;
   log?: (message: string) => void;
@@ -47,6 +48,7 @@ export async function startRealtimeServer(options: StartOptions): Promise<Realti
   const registry = new RoomRegistry(new DocStore(prisma), relay, {
     flushIntervalMs: config.FLUSH_INTERVAL_MS,
     compactThreshold: config.COMPACT_THRESHOLD,
+    maxRoomBytes: config.MAX_ROOM_BYTES ?? 16 * 1024 * 1024,
     roomIdleMs: config.ROOM_IDLE_MS,
     log,
   });

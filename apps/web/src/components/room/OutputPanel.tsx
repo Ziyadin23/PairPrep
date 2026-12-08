@@ -1,7 +1,15 @@
 'use client';
 
-import { getLanguage, type RunResult, type RunStatus, type SharedOutput } from '@pairprep/shared';
+import {
+  getLanguage,
+  type LanguageId,
+  type RunResult,
+  type RunStatus,
+  type SharedOutput,
+} from '@pairprep/shared';
 import type { RunningState } from '@/lib/useRunner';
+import { useVerifiedResult } from '@/lib/useVerified';
+import { TestResults } from './TestResults';
 
 const STATUS: Record<RunStatus, { label: string; tone: 'ok' | 'bad' | 'warn' }> = {
   OK: { label: 'Finished', tone: 'ok' },
@@ -21,16 +29,15 @@ const TONE = {
 };
 
 export function OutputPanel({
+  roomId,
   running,
   busy,
   latest,
-  children,
 }: {
+  roomId: string;
   running: RunningState | undefined;
   busy: boolean;
   latest: SharedOutput | undefined;
-  /** Extra renderers, for example test results. */
-  children?: (output: SharedOutput) => React.ReactNode;
 }) {
   return (
     <section
@@ -52,21 +59,52 @@ export function OutputPanel({
           <p className="font-sans text-sm text-rose-300" data-testid="output-error">
             {latest.message}
           </p>
-        ) : latest.kind === 'run' ? (
-          <RunOutput output={latest} result={latest.result} />
         ) : (
-          children?.(latest)
+          <VerifiedResult signed={'signed' in latest ? latest.signed : undefined} roomId={roomId} />
         )}
       </div>
     </section>
   );
 }
 
+/**
+ * Shows a run or test result only if the API signed it for this room. Anyone
+ * can write to the shared document, so an unsigned or altered result is not
+ * shown as one.
+ */
+function VerifiedResult({ signed, roomId }: { signed: unknown; roomId: string }) {
+  const verified = useVerifiedResult(signed, roomId);
+  if (verified.status === 'checking') return null;
+  if (verified.status === 'unavailable') {
+    return (
+      <p className="font-sans text-sm text-slate-500">
+        Could not reach the server to check this result. It will appear when the connection is back.
+      </p>
+    );
+  }
+  if (verified.status === 'invalid') {
+    return (
+      <p className="font-sans text-sm text-amber-300" data-testid="output-unverified">
+        This result was not produced by the PairPrep runner for this room, so it is not shown. Run
+        the code again to see real output.
+      </p>
+    );
+  }
+  const attestation = verified.value;
+  return attestation.type === 'run' ? (
+    <RunOutput by={attestation.by} language={attestation.language} result={attestation.result} />
+  ) : (
+    <TestResults by={attestation.by} result={attestation.result} />
+  );
+}
+
 function RunOutput({
-  output,
+  by,
+  language,
   result,
 }: {
-  output: SharedOutput & { kind: 'run' };
+  by: string;
+  language: LanguageId;
   result: RunResult;
 }) {
   const status = STATUS[result.status];
@@ -83,7 +121,7 @@ function RunOutput({
         {result.exitCode !== null && <span>Exit code {result.exitCode}</span>}
         <span>{result.durationMs} ms</span>
         <span>
-          {getLanguage(output.language)?.label}, run by {output.by}
+          {getLanguage(language)?.label}, run by {by}
         </span>
       </div>
       {result.stdout && (
