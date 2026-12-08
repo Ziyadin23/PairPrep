@@ -2,8 +2,7 @@ import { z } from 'zod';
 import { LANGUAGE_IDS } from './languages';
 import { LIMITS } from './limits';
 import { ROOM_ID_PATTERN } from './ids';
-
-const byteLength = (s: string) => new TextEncoder().encode(s).length;
+import { utf8Length as byteLength } from './output';
 
 export const roomIdSchema = z.string().regex(ROOM_ID_PATTERN, 'Invalid room id');
 
@@ -47,10 +46,15 @@ export const notesSchema = z.object({
 });
 export type NotesInput = z.infer<typeof notesSchema>;
 
+/** Largest value of a PostgreSQL `bigint`, the type of update log ids. */
+const BIGINT_MAX = 9_223_372_036_854_775_807n;
+
 export const historyQuerySchema = z.object({
   after: z
     .string()
     .regex(/^\d{1,19}$/)
+    // zod runs this even when the regex fails, so only parse digit strings.
+    .refine((s) => !/^\d+$/.test(s) || BigInt(s) <= BIGINT_MAX, 'Cursor is out of range')
     .optional(),
   limit: z.coerce.number().int().min(1).max(5000).default(1000),
 });

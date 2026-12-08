@@ -121,6 +121,14 @@ describe('POST /rooms/:id/join', () => {
     expect(res.status).toBe(400);
   });
 
+  it('counts one session per join', async () => {
+    const { room } = await createRoom();
+    await request(ctx.server).post(`/rooms/${room.id}/join`).send({ displayName: 'Ada' });
+    await request(ctx.server).post(`/rooms/${room.id}/join`).send({ displayName: 'Grace' });
+    const metric = await ctx.prisma.dailyMetric.findFirst({ where: { metric: 'sessions' } });
+    expect(metric?.value).toBe(2);
+  });
+
   it('returns 404 for a room that does not exist', async () => {
     const res = await request(ctx.server)
       .post('/rooms/AAAAAAAAAAAAAAAAAAAAAA/join')

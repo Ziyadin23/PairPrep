@@ -5,53 +5,35 @@ import {
   LIMITS,
   type ProblemDetail,
   type RevealedHint,
+  truncateUtf8,
 } from '@pairprep/shared';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import type * as Y from 'yjs';
-import { api } from '@/lib/api';
+import type { HostNotes } from '@/lib/useHostNotes';
 import { Button } from '../ui';
-
-type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
 /** Host-only tools: private notes (stored by the API) and hints to reveal to the room. */
 export function InterviewerPanel({
-  roomId,
-  token,
+  notes: hostNotes,
   problem,
   hints,
   revealed,
 }: {
-  roomId: string;
-  token: string;
+  /** Owned by the workspace, so it survives switching tabs. */
+  notes: HostNotes;
   problem: ProblemDetail | undefined;
   hints: Y.Array<RevealedHint>;
   /** Hints already revealed, with valid signatures. */
   revealed: HintAttestation[];
 }) {
-  const [notes, setNotes] = useState<string | null>(null);
-  const [save, setSave] = useState<SaveState>('idle');
-  const timer = useRef<number | undefined>(undefined);
+  const { content: notes, state: save } = hostNotes;
+  const [clipped, setClipped] = useState(false);
 
-  useEffect(() => {
-    api.getNotes(roomId, token).then(
-      (n) => setNotes(n.content),
-      () => {
-        setNotes('');
-        setSave('error');
-      },
-    );
-  }, [roomId, token]);
-
-  function onNotesChange(value: string) {
-    setNotes(value);
-    setSave('saving');
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => {
-      api.saveNotes(roomId, token, value).then(
-        () => setSave('saved'),
-        () => setSave('error'),
-      );
-    }, 700);
+  function onNotesChange(next: string) {
+    // The server limits notes in UTF-8 bytes, not characters.
+    const limited = truncateUtf8(next, LIMITS.notesMaxBytes);
+    setClipped(limited.truncated);
+    hostNotes.change(limited.text);
   }
 
   const isRevealed = (index: number) =>
@@ -83,12 +65,16 @@ export function InterviewerPanel({
           id="host-notes"
           className="min-h-40 resize-y rounded-md border border-board-edge bg-white p-2 leading-relaxed focus:border-marker-blue focus:outline-none"
           placeholder="How is the candidate approaching the problem? Communication, edge cases, complexity…"
-          maxLength={LIMITS.notesMaxBytes}
           value={notes ?? ''}
           disabled={notes === null}
           onChange={(e) => onNotesChange(e.target.value)}
           data-testid="host-notes"
         />
+        {clipped && (
+          <p className="text-xs text-marker-red" role="status" data-testid="notes-limit">
+            Notes are limited to {LIMITS.notesMaxBytes / 1024} KB. The rest was cut off.
+          </p>
+        )}
       </section>
 
       <section className="flex flex-col gap-2">

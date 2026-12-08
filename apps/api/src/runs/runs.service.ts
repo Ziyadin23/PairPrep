@@ -6,6 +6,7 @@ import type {
   SignedRunResult,
   SignedSubmissionResult,
   SubmissionInput,
+  SubmissionResult,
   TokenClaims,
 } from '@pairprep/shared';
 import { NotFoundException } from '@nestjs/common';
@@ -48,8 +49,7 @@ export class RunsService {
     if (!this.problems.exists(input.problemSlug)) throw new NotFoundException('Problem not found');
     await this.rateLimit.enforce(runBuckets(claims, ip));
     const result = await this.queue.run({ kind: 'test', ...input });
-    const worst = result.cases.find((c) => !c.passed && c.status !== 'OK')?.status ?? 'OK';
-    await this.record(claims, 'TEST', input.language, worst, {
+    await this.record(claims, 'TEST', input.language, submissionStatus(result), {
       passed: result.passed,
       total: result.total,
       durationMs: result.cases.reduce((sum, c) => sum + c.durationMs, 0),
@@ -95,4 +95,14 @@ export class RunsService {
     }
     await this.analytics.increment('runs');
   }
+}
+
+/**
+ * One status for a whole submission: the first error a case hit, otherwise
+ * WRONG_ANSWER if any case printed the wrong output, otherwise OK.
+ */
+export function submissionStatus(result: SubmissionResult): RunStatus {
+  const error = result.cases.find((c) => !c.passed && c.status !== 'OK');
+  if (error) return error.status;
+  return result.passed < result.total ? 'WRONG_ANSWER' : 'OK';
 }

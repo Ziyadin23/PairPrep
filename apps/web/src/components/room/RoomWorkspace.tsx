@@ -5,15 +5,18 @@ import {
   DEFAULT_LANGUAGE,
   getLanguage,
   type LanguageId,
+  LIMITS,
   type RevealedHint,
+  utf8Length,
 } from '@pairprep/shared';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { CodeEditor } from '@/components/editor/CodeEditor';
 import { RemoteCursorStyles } from '@/components/editor/RemoteCursorStyles';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 import type { CollabSession } from '@/lib/collab';
 import { useCollab } from '@/lib/useCollab';
+import { useHostNotes } from '@/lib/useHostNotes';
 import { useProblem, useProblemList } from '@/lib/useProblem';
 import { useRunner } from '@/lib/useRunner';
 import { useVerifiedHints } from '@/lib/useVerified';
@@ -56,6 +59,7 @@ function Workspace({
   collab,
 }: RoomSession & { collab: CollabSession }) {
   const isHost = session.participant.role === 'host';
+  const notes = useHostNotes(room.id, session.token, isHost);
   const peers = usePeers(collab.awareness);
   const { status, synced } = useConnectionStatus(collab.provider);
 
@@ -91,20 +95,20 @@ function Workspace({
   const runCode = () => {
     if (runner.busy) return;
     const stdin = (collab.meta.get('stdin') as string | undefined) ?? '';
-    void runner.execute('run', () =>
-      api.run(room.id, session.token, { language, code: collab.code.toString(), stdin }),
-    );
+    const code = collab.code.toString();
+    void runner.execute('run', async () => {
+      checkCodeSize(code);
+      return api.run(room.id, session.token, { language, code, stdin });
+    });
   };
 
   const runTests = () => {
     if (runner.busy || !problemSlug) return;
-    void runner.execute('test', () =>
-      api.submit(room.id, session.token, {
-        language,
-        code: collab.code.toString(),
-        problemSlug,
-      }),
-    );
+    const code = collab.code.toString();
+    void runner.execute('test', async () => {
+      checkCodeSize(code);
+      return api.submit(room.id, session.token, { language, code, problemSlug });
+    });
   };
 
   const useStarter = (code: string) => {
@@ -252,8 +256,7 @@ function Workspace({
             <div className="min-h-0 flex-1">
               {isHost && sideTab === 'interviewer' ? (
                 <InterviewerPanel
-                  roomId={room.id}
-                  token={session.token}
+                  notes={notes}
                   problem={problem}
                   hints={hints}
                   revealed={revealedHints}
@@ -267,6 +270,17 @@ function Workspace({
       </div>
     </div>
   );
+}
+
+/** The server limits code in UTF-8 bytes; say so before sending a request it would reject. */
+function checkCodeSize(code: string): void {
+  const bytes = utf8Length(code);
+  if (bytes > LIMITS.codeMaxBytes) {
+    throw new ApiError(
+      413,
+      `The code is ${Math.ceil(bytes / 1024)} KB; the limit is ${LIMITS.codeMaxBytes / 1024} KB.`,
+    );
+  }
 }
 
 function ToggleButton({

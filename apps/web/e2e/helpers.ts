@@ -11,8 +11,20 @@ export async function createRoom(browser: Browser, name = 'Ada') {
   return { context, page, url: page.url() };
 }
 
-export async function joinRoom(browser: Browser, url: string, name = 'Grace') {
+export async function joinRoom(
+  browser: Browser,
+  url: string,
+  name = 'Grace',
+  options: { clockOffsetMs?: number } = {},
+) {
   const context = await browser.newContext();
+  if (options.clockOffsetMs) {
+    // Simulates a computer whose clock is set wrong.
+    await context.addInitScript((offset) => {
+      const realNow = Date.now.bind(Date);
+      Date.now = () => realNow() + offset;
+    }, options.clockOffsetMs);
+  }
   const page = await context.newPage();
   await page.goto(url);
   await page.getByLabel('Your display name').fill(name);
