@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { incrementMetric, type PrismaClient } from '@pairprep/db';
+import type { PrismaClient } from '@pairprep/db';
 import { isRoomId } from '@pairprep/shared';
 import { verifyToken } from '@pairprep/shared/server';
 import { type WebSocket, WebSocketServer } from 'ws';
@@ -96,8 +96,9 @@ export async function startRealtimeServer(options: StartOptions): Promise<Realti
       ws.close(CLOSE_UNAUTHORIZED, 'Invalid or expired token');
       return;
     }
+    // Sessions are counted by the API when a participant joins, not per socket:
+    // reconnects and extra tabs would inflate the count.
     registry.get(roomId).addConnection(ws, claims);
-    incrementMetric(prisma, 'sessions').catch((err) => log(`metric failed: ${String(err)}`));
   }
 
   const heartbeat = setInterval(() => registry.forEach((room) => room.heartbeat()), HEARTBEAT_MS);

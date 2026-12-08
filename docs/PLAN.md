@@ -311,7 +311,8 @@ reply with whatever it lacks that has not reached Postgres yet. Results are in
 ## 10. Analytics (anonymous)
 
 The services increment counters in `DailyMetric`: `rooms_created` (API),
-`sessions` (realtime, one per WebSocket session), `runs` (API) and
+`sessions` (API, one per participant join; reconnects and extra tabs reuse the
+token and are not counted), `runs` (API) and
 `peak_concurrent` (realtime: each instance reports its connection count to Redis
 every 10 s, and the daily peak is a `GREATEST` upsert). No IPs, names or
 identifiers are stored with metrics. There are no third-party scripts.
