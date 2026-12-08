@@ -63,6 +63,7 @@ Each entry: the decision, the alternatives considered, and why.
 
 - **Alternatives:** keep every compose file under `infra/`.
 - **Why:** `docker compose up -d` in a fresh clone is the first command people try. The scaling and production files live in `infra/`, because they are only used on purpose.
+- **Superseded by D43:** that first command now starts the whole app, and the development dependencies moved to `docker-compose.dev.yml`.
 
 ### D13. Name, room name and host key are entered on the landing page and kept in `localStorage`
 
@@ -213,3 +214,18 @@ Each entry: the decision, the alternatives considered, and why.
 
 - **Alternatives:** host cron; managed database snapshots.
 - **Why:** it ships with the stack, needs no host configuration, and writes custom-format dumps that `pg_restore` can restore selectively. A restore round-trip was verified while preparing the deployment.
+
+### D43. PairPrep runs on each user's own computer with `docker compose up -d`
+
+- **Alternatives:** a hosted public instance; a desktop app; asking people to run it from source with Node.
+- **Why:** running it locally costs nothing, needs no account or server, and keeps rooms and code on the user's machine. The root `docker-compose.yml` pulls the images CI already publishes to GHCR, so Docker is the only requirement and nothing is built. Caddy serves the web app, `/api` and `/ws` on one port over plain HTTP, so the same address works from the user's computer and from others on their network, and the invite link is right for whoever opened it. The production stack and deploy pipeline remain for anyone who wants to host it.
+
+### D44. The local stack creates its own token secret
+
+- **Alternatives:** a fixed default secret in the compose file; a setup script that writes `.env`.
+- **Why:** a fixed secret would be the same on every installation, and a setup script would need separate versions for Windows and Unix. A one-off container writes 32 random bytes into a volume on first start, and the api and realtime containers wait for that file and read it. They wait instead of using `depends_on`, because Podman refuses to start containers that depend on a one-off container that has already exited.
+
+### D45. Locally, Piston keeps network access, and isolate blocks it for runs
+
+- **Alternatives:** the production arrangement (D40), where Piston sits on an internal network and is connected to the internet only while runtimes install.
+- **Why:** that needs a script to connect and disconnect networks, which a plain `docker compose up` cannot do, and runtimes must download on first start. Each run is still cut off from the network by isolate (`PISTON_DISABLE_NETWORKING`); the sandbox tests check sockets, DNS and `fetch` against a Piston that has network access, as CI runs it.

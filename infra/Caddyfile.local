@@ -1,0 +1,33 @@
+# Reverse proxy for running PairPrep on your own computer (docker-compose.yml).
+# Plain HTTP on one port: the web app, /api and /ws share an origin, so the same
+# address works from this computer and from others on your network.
+{
+	auto_https off
+	admin off
+}
+
+:80 {
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), interest-cohort=()"
+		-Server
+	}
+
+	# REST API, without the /api prefix.
+	handle_path /api/* {
+		reverse_proxy api:4000
+	}
+
+	# Realtime WebSockets.
+	handle /ws/* {
+		reverse_proxy realtime:1234
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+}

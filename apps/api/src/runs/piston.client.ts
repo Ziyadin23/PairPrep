@@ -43,6 +43,11 @@ export class PistonClient {
     if (!res.ok) {
       const text = await res.text().catch(() => '');
       this.logger.error(`Piston returned ${res.status}: ${text.slice(0, 300)}`);
+      if (/runtime is unknown/i.test(text)) {
+        return internalError(
+          'This language is not installed in the code runner yet. If PairPrep was just started, its runtimes may still be downloading; try again in a few minutes.',
+        );
+      }
       return internalError('The code runner could not run this code.');
     }
     return mapPistonResponse((await res.json()) as PistonResponse);
