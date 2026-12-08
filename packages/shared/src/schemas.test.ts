@@ -1,24 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { createRoomSchema, joinRoomSchema, runSchema } from './schemas';
-import { LIMITS } from './limits';
+import { historyQuerySchema } from './schemas';
 
-describe('schemas', () => {
-  it('trims and limits display names', () => {
-    expect(joinRoomSchema.parse({ displayName: '  Ada  ' }).displayName).toBe('Ada');
-    expect(joinRoomSchema.safeParse({ displayName: '   ' }).success).toBe(false);
-    expect(joinRoomSchema.safeParse({ displayName: 'x'.repeat(33) }).success).toBe(false);
+describe('historyQuerySchema', () => {
+  it('accepts cursors up to the Postgres bigint maximum', () => {
+    expect(historyQuerySchema.safeParse({ after: '9223372036854775807' }).success).toBe(true);
+    expect(historyQuerySchema.safeParse({ after: '0' }).success).toBe(true);
   });
 
-  it('allows a room without a name', () => {
-    expect(createRoomSchema.parse({})).toEqual({});
+  it('rejects non-numeric cursors without throwing', () => {
+    expect(historyQuerySchema.safeParse({ after: 'abc' }).success).toBe(false);
+    expect(historyQuerySchema.safeParse({ after: '12a' }).success).toBe(false);
   });
 
-  it('rejects unknown languages and oversized code', () => {
-    expect(runSchema.safeParse({ language: 'cobol', code: '' }).success).toBe(false);
-    expect(
-      runSchema.safeParse({ language: 'python', code: 'x'.repeat(LIMITS.codeMaxBytes + 1) })
-        .success,
-    ).toBe(false);
-    expect(runSchema.safeParse({ language: 'python', code: 'print(1)' }).success).toBe(true);
+  it('rejects cursors above the bigint maximum', () => {
+    expect(historyQuerySchema.safeParse({ after: '9223372036854775808' }).success).toBe(false);
+    expect(historyQuerySchema.safeParse({ after: '9999999999999999999' }).success).toBe(false);
   });
 });

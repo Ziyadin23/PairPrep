@@ -118,7 +118,22 @@ describe('POST /rooms/:id/submissions', () => {
     expect(piston.state.requests).toHaveLength(expectedByInput.size);
 
     const run = await ctx.prisma.codeRun.findFirstOrThrow();
-    expect(run).toMatchObject({ kind: 'TEST', passed: res.body.total, total: res.body.total });
+    expect(run).toMatchObject({
+      kind: 'TEST',
+      status: 'OK',
+      passed: res.body.total,
+      total: res.body.total,
+    });
+  });
+
+  it('records a submission with wrong output as WRONG_ANSWER, not OK', async () => {
+    piston.setHandler(() => reply(stage('true\n')));
+    const { roomId, guestToken } = await roomWithHost();
+    const res = await submit(roomId, guestToken, body);
+    expect(res.body.passed).toBeLessThan(res.body.total);
+
+    const run = await ctx.prisma.codeRun.findFirstOrThrow();
+    expect(run).toMatchObject({ kind: 'TEST', status: 'WRONG_ANSWER', total: res.body.total });
   });
 
   it('reports pass or fail per case, and shows details only for examples', async () => {

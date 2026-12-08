@@ -67,6 +67,9 @@ export class RoomsService {
       { rid: id, pid: participantId, name: participant.name, color: participant.color, role, exp },
       this.config.TOKEN_SECRET,
     );
+    // One session per participant token. The browser reuses its token for
+    // reconnects, reloads and extra tabs, so those are not counted again.
+    await this.analytics.increment('sessions');
     return { token, participant, expiresAt: new Date(exp * 1000).toISOString() };
   }
 }
