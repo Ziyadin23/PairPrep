@@ -7,10 +7,6 @@ real time with live cursors, picks a language, runs the code in a sandbox, and
 works through a practice problem against a shared timer. Afterwards, the room
 can be replayed keystroke by keystroke to see how the solution was written.
 
-PairPrep runs on your own computer with one command (see
-[Run it on your computer](#run-it-on-your-computer)). Rooms, code and history
-stay on your machine.
-
 - No signup: the room link is the invitation; guests pick a display name.
 - One shared Monaco editor per room (Yjs CRDT), with presence, cursors and
   selections; survives reconnects and offline edits.
@@ -19,6 +15,36 @@ stay on your machine.
 - 13 original practice problems with examples and hidden tests, a shared timer,
   room chat, and an interviewer mode with private notes and hints.
 - Replay of any room's history, and an anonymous usage dashboard. No trackers.
+
+## Quick start
+
+1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/)
+   (Windows, macOS) or [Docker Engine](https://docs.docker.com/engine/install/)
+   (Linux), and start it.
+2. Get PairPrep and start it:
+
+   ```bash
+   git clone https://github.com/Ziyadin23/PairPrep.git
+   cd PairPrep
+   docker compose up -d
+   ```
+
+   No git? On GitHub choose **Code → Download ZIP**, unzip it, open a terminal
+   in that folder and run `docker compose up -d`.
+
+3. Open **http://localhost:8080**, enter **Your name** and click **Create room**.
+4. Click **Copy invite link** and send it to your partner. For the link to work
+   on their device, open PairPrep at your computer's network address first (see
+   [Pair with someone](#pair-with-someone)).
+5. Pick a problem and a language, write code together, then click **Run** or
+   **Run tests**.
+
+To stop it, run `docker compose stop`; to start it again, `docker compose up -d`.
+The first start takes a few minutes while the language runtimes download. For a
+faster first start, create a file named `.env` in the folder containing
+`PISTON_LANGUAGES=python node` (Python, JavaScript and TypeScript only).
+
+Rooms, code and history stay on your computer.
 
 ## Run it on your computer
 
