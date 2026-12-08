@@ -1,0 +1,166 @@
+# PairPrep on your own computer. Needs only Docker.
+#   docker compose up -d
+# then open http://localhost:8080 (or http://<this computer's IP>:8080 from
+# another device on your network). The first start downloads the language
+# runtimes for the code runner, which takes a few minutes.
+#
+# Settings (optional, put them in a .env file next to this one or export them):
+#   PAIRPREP_PORT      port to serve on (default 8080)
+#   PISTON_LANGUAGES   runtimes to install, space-separated, from: node python java gcc go
+#                      (default: all; TypeScript uses node, C++ uses gcc)
+#   PAIRPREP_VERSION   image tag to run (default latest)
+name: pairprep
+
+x-image: &image-defaults
+  restart: unless-stopped
+  # The PairPrep images and Piston are built for x86-64 only.
+  platform: linux/amd64
+
+x-env: &app-env
+  DATABASE_URL: postgresql://pairprep:pairprep@postgres:5432/pairprep
+  REDIS_URL: redis://redis:6379
+
+# Waits for the token-signing secret that `secret` generates on first start, then
+# reads it. (A wait rather than depends_on, which Podman mishandles for one-off
+# containers that have exited.)
+x-with-secret: &with-secret
+  entrypoint:
+    - sh
+    - -c
+    - |
+      i=0; until [ -s /secrets/token ]; do i=$$((i+1)); [ $$i -gt 60 ] && echo 'No token secret' && exit 1; sleep 1; done
+      export TOKEN_SECRET="$$(cat /secrets/token)"; exec node dist/main.js
+  volumes:
+    - secrets:/secrets:ro
+
+services:
+  proxy:
+    image: docker.io/library/caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - '${PAIRPREP_PORT:-8080}:80'
+    volumes:
+      - ./infra/Caddyfile.local:/etc/caddy/Caddyfile:ro,z
+      - caddy-data:/data
+    depends_on: [web, api, realtime]
+
+  web:
+    <<: *image-defaults
+    image: ghcr.io/ziyadin23/pairprep-web:${PAIRPREP_VERSION:-latest}
+
+  api:
+    <<: [*image-defaults, *with-secret]
+    image: ghcr.io/ziyadin23/pairprep-api:${PAIRPREP_VERSION:-latest}
+    environment:
+      <<: *app-env
+      PISTON_URL: http://piston:2000
+      WEB_ORIGIN: http://localhost:${PAIRPREP_PORT:-8080}
+      TRUST_PROXY: '1'
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  realtime:
+    <<: [*image-defaults, *with-secret]
+    image: ghcr.io/ziyadin23/pairprep-realtime:${PAIRPREP_VERSION:-latest}
+    environment:
+      <<: *app-env
+    stop_grace_period: 20s
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  # One-off: applies database migrations, then exits.
+  migrate:
+    platform: linux/amd64
+    image: ghcr.io/ziyadin23/pairprep-api:${PAIRPREP_VERSION:-latest}
+    command:
+      [
+        'node',
+        'migrate/node_modules/prisma/build/index.js',
+        'migrate',
+        'deploy',
+        '--schema',
+        'migrate/prisma/schema.prisma',
+      ]
+    environment:
+      <<: *app-env
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # One-off: creates a random secret for signing room tokens on first start and
+  # keeps it in the `secrets` volume, so nobody has to configure one.
+  secret:
+    image: docker.io/library/postgres:17-alpine
+    entrypoint:
+      - sh
+      - -c
+      - '[ -s /secrets/token ] || { head -c 32 /dev/urandom | base64 > /secrets/token.tmp && chmod 644 /secrets/token.tmp && mv /secrets/token.tmp /secrets/token; }'
+    volumes:
+      - secrets:/secrets
+
+  # One-off: downloads the language runtimes into Piston (skips ones already
+  # installed), then exits. Runs keep working for languages already installed.
+  piston-setup:
+    platform: linux/amd64
+    image: ghcr.io/ziyadin23/pairprep-api:${PAIRPREP_VERSION:-latest}
+    command: ['node', '/install-packages.mjs', 'http://piston:2000']
+    environment:
+      PISTON_LANGUAGES: ${PISTON_LANGUAGES:-}
+    volumes:
+      - ./infra/piston/install-packages.mjs:/install-packages.mjs:ro,z
+    depends_on: [piston]
+
+  postgres:
+    image: docker.io/library/postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: pairprep
+      POSTGRES_PASSWORD: pairprep
+      POSTGRES_DB: pairprep
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U pairprep']
+      interval: 5s
+      retries: 20
+
+  redis:
+    image: docker.io/library/redis:7-alpine
+    restart: unless-stopped
+    command: ['redis-server', '--appendonly', 'yes', '--maxmemory', '256mb']
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      retries: 20
+
+  # The code runner. Each run gets its own isolate sandbox with no network,
+  # strict time, memory and process limits. Privileged so it can create them.
+  piston:
+    <<: *image-defaults
+    image: ghcr.io/engineer-man/piston:latest
+    privileged: true
+    environment:
+      PISTON_RUN_TIMEOUT: '5000'
+      PISTON_RUN_CPU_TIME: '5000'
+      PISTON_COMPILE_TIMEOUT: '10000'
+      PISTON_COMPILE_CPU_TIME: '10000'
+      PISTON_RUN_MEMORY_LIMIT: '268435456'
+      PISTON_COMPILE_MEMORY_LIMIT: '536870912'
+      PISTON_OUTPUT_MAX_SIZE: '65536'
+      PISTON_MAX_PROCESS_COUNT: '64'
+      PISTON_MAX_OPEN_FILES: '256'
+      PISTON_MAX_FILE_SIZE: '10000000'
+      PISTON_DISABLE_NETWORKING: 'true'
+      PISTON_MAX_CONCURRENT_JOBS: '8'
+    volumes:
+      - piston-packages:/piston/packages
+
+volumes:
+  caddy-data:
+  postgres-data:
+  redis-data:
+  piston-packages:
+  secrets:

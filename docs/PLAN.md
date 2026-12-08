@@ -33,7 +33,8 @@ PairPrep/
 ├── packages/
 │   ├── shared/              types, zod schemas, constants, token signing, language list
 │   └── db/                  Prisma schema, migrations and the generated client
-├── docker-compose.yml       local dev: Postgres, Redis, Piston
+├── docker-compose.yml       the whole app on your own computer (prebuilt images)
+├── docker-compose.dev.yml   local dev: Postgres, Redis, Piston
 ├── infra/
 │   ├── docker-compose.scale.yml  2 realtime instances behind Caddy (Phase 5)
 │   ├── docker-compose.prod.yml   single-VPS production stack (Phase 7)

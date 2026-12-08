@@ -1,6 +1,7 @@
-# Local development dependencies: Postgres, Redis and the Piston code runner.
-# Start with: docker compose up -d
-name: pairprep
+# Development dependencies only: Postgres, Redis and the Piston code runner.
+# The app itself runs from source with `pnpm dev` (see README, "Development").
+#   docker compose -f docker-compose.dev.yml up -d
+name: pairprep-dev
 
 services:
   postgres:
