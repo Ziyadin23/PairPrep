@@ -29,10 +29,15 @@ const CLOSE_UNAUTHORIZED = 4401;
 
 declare global {
   interface Window {
-    /** Handle used by end-to-end tests to simulate network loss. */
+    /**
+     * Handle used by end-to-end tests (to simulate network loss and read the
+     * document). Set only in builds made with NEXT_PUBLIC_E2E=1.
+     */
     __pairprep?: { doc: Y.Doc; provider: WebsocketProvider };
   }
 }
+
+const EXPOSE_FOR_TESTS = process.env.NEXT_PUBLIC_E2E === '1';
 
 /**
  * Connects to a room's shared document. Edits are kept in IndexedDB too, so a
@@ -59,7 +64,7 @@ export function createCollabSession(options: {
     }
   });
 
-  window.__pairprep = { doc, provider };
+  if (EXPOSE_FOR_TESTS) window.__pairprep = { doc, provider };
 
   return {
     doc,

@@ -66,3 +66,49 @@ export function handleMessage(
       throw new Error(`Unknown message type ${type}`);
   }
 }
+
+/** One entry of an awareness update: a client's presence state (null when it left). */
+export interface AwarenessEntry {
+  clientId: number;
+  clock: number;
+  state: Record<string, unknown> | null;
+}
+
+/** Decodes an awareness update (the y-protocols format). Throws on malformed input. */
+export function decodeAwarenessUpdate(update: Uint8Array): AwarenessEntry[] {
+  const decoder = decoding.createDecoder(update);
+  const count = decoding.readVarUint(decoder);
+  const entries: AwarenessEntry[] = [];
+  for (let i = 0; i < count; i++) {
+    const clientId = decoding.readVarUint(decoder);
+    const clock = decoding.readVarUint(decoder);
+    const state = JSON.parse(decoding.readVarString(decoder)) as unknown;
+    if (state !== null && (typeof state !== 'object' || Array.isArray(state))) {
+      throw new Error('Awareness state must be an object or null');
+    }
+    entries.push({ clientId, clock, state: state as Record<string, unknown> | null });
+  }
+  return entries;
+}
+
+export function encodeAwarenessEntries(entries: AwarenessEntry[]): Uint8Array {
+  const encoder = encoding.createEncoder();
+  encoding.writeVarUint(encoder, entries.length);
+  for (const e of entries) {
+    encoding.writeVarUint(encoder, e.clientId);
+    encoding.writeVarUint(encoder, e.clock);
+    encoding.writeVarString(encoder, JSON.stringify(e.state));
+  }
+  return encoding.toUint8Array(encoder);
+}
+
+/** Sync message subtypes (y-protocols/sync). */
+export const SYNC_STEP_1 = 0;
+
+/**
+ * True if the message carries document content: sync step 2 or an update.
+ * Both subtypes are below 128, so they fit in the second byte.
+ */
+export function carriesDocUpdate(data: Uint8Array): boolean {
+  return data[0] === MESSAGE_SYNC && data.length > 1 && data[1] !== SYNC_STEP_1;
+}

@@ -184,7 +184,7 @@ Open http://localhost:3000 and create a room. Checks:
 ```bash
 pnpm lint && pnpm typecheck && pnpm test     # unit + integration (needs Postgres and Redis)
 SANDBOX_TESTS=1 pnpm --filter @pairprep/api exec vitest run test/sandbox.test.ts   # real Piston
-pnpm build && pnpm --filter @pairprep/web e2e                                      # Playwright
+NEXT_PUBLIC_E2E=1 pnpm build && pnpm --filter @pairprep/web e2e                    # Playwright
 ```
 
 ## How sync works

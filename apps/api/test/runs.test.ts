@@ -1,3 +1,4 @@
+import { createPublicKey, verify } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { okResponse, startFakePiston } from './fake-piston';
@@ -61,6 +62,33 @@ describe('POST /rooms/:id/runs', () => {
       stdin: 'x',
       run_timeout: 5000,
       run_memory_limit: 268435456,
+    });
+  });
+
+  it('returns a copy of the result signed for the room, naming the caller', async () => {
+    piston.setHandler(() => okResponse('42\n'));
+    const roomId = await newRoom();
+    const token = await join(roomId, 'Grace');
+    const res = await run(roomId, token);
+
+    const { payload, signature } = res.body.signed;
+    const key = (await request(ctx.server).get('/signing-key')).body;
+    expect(key.alg).toBe('Ed25519');
+    const publicKey = createPublicKey({
+      key: { kty: 'OKP', crv: 'Ed25519', x: key.publicKey },
+      format: 'jwk',
+    });
+    expect(verify(null, Buffer.from(payload), publicKey, Buffer.from(signature, 'base64url'))).toBe(
+      true,
+    );
+    const { signed: _, ...result } = res.body;
+    expect(JSON.parse(payload)).toMatchObject({
+      v: 1,
+      type: 'run',
+      rid: roomId,
+      by: 'Grace',
+      language: 'python',
+      result,
     });
   });
 

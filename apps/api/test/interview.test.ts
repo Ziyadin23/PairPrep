@@ -78,7 +78,15 @@ describe('problems', () => {
       .set('authorization', `Bearer ${hostToken}`);
     expect(anonymous.body.hints).toBeUndefined();
     expect(guest.body.hints).toBeUndefined();
+    expect(guest.body.signedHints).toBeUndefined();
     expect(host.body.hints.length).toBeGreaterThan(0);
+    expect(host.body.signedHints).toHaveLength(host.body.hints.length);
+    expect(JSON.parse(host.body.signedHints[0].payload)).toMatchObject({
+      type: 'hint',
+      slug: 'bracket-balance',
+      index: 0,
+      text: host.body.hints[0],
+    });
     expect(host.body.starterCode.python).toContain('def bracket_balance(text: str) -> bool:');
     expect(host.body.hiddenTestCount).toBeGreaterThan(0);
   });
@@ -123,6 +131,11 @@ describe('POST /rooms/:id/submissions', () => {
       status: 'OK',
       passed: res.body.total,
       total: res.body.total,
+    });
+    expect(JSON.parse(res.body.signed.payload)).toMatchObject({
+      type: 'test',
+      rid: roomId,
+      result: { passed: res.body.total, total: res.body.total },
     });
   });
 

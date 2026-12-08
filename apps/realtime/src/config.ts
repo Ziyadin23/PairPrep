@@ -11,6 +11,16 @@ const envSchema = z.object({
   FLUSH_INTERVAL_MS: z.coerce.number().int().min(10).default(300),
   /** Log rows after the latest snapshot before a new snapshot is written. */
   COMPACT_THRESHOLD: z.coerce.number().int().min(2).default(200),
+  /**
+   * Total size of a room's stored document updates after which edits are
+   * ignored. Generous for any real session; stops a client from filling the
+   * database through one room.
+   */
+  MAX_ROOM_BYTES: z.coerce
+    .number()
+    .int()
+    .min(1024)
+    .default(16 * 1024 * 1024),
   /** How long an empty room stays in memory, so quick reconnects don't reload it. */
   ROOM_IDLE_MS: z.coerce.number().int().min(0).default(10_000),
   INSTANCE_ID: z.string().default(() => randomBytes(4).toString('hex')),

@@ -1,14 +1,14 @@
 'use client';
 
-import type { Difficulty, LanguageId, ProblemDetail, ProblemSummary } from '@pairprep/shared';
+import type {
+  Difficulty,
+  HintAttestation,
+  LanguageId,
+  ProblemDetail,
+  ProblemSummary,
+} from '@pairprep/shared';
 import { Markdown } from '@/components/Markdown';
 import { Button } from '../ui';
-
-export interface RevealedHint {
-  slug: string;
-  index: number;
-  text: string;
-}
 
 const DIFFICULTY: Record<Difficulty, string> = {
   easy: 'text-marker-green',
@@ -33,7 +33,8 @@ export function ProblemPanel({
   problem: ProblemDetail | undefined;
   loading: boolean;
   error: string | undefined;
-  revealedHints: RevealedHint[];
+  /** Revealed hints whose signature checked out. */
+  revealedHints: HintAttestation[];
   language: LanguageId;
   onUseStarter: (code: string) => void;
 }) {
@@ -101,7 +102,7 @@ function ProblemBody({
   onUseStarter,
 }: {
   problem: ProblemDetail;
-  revealedHints: RevealedHint[];
+  revealedHints: HintAttestation[];
   language: LanguageId;
   onUseStarter: (code: string) => void;
 }) {
@@ -174,7 +175,7 @@ function ProblemBody({
       {revealedHints.length > 0 && (
         <section className="flex flex-col gap-2" data-testid="revealed-hints">
           <h3 className="font-semibold">Hints from your interviewer</h3>
-          {revealedHints
+          {[...revealedHints]
             .sort((a, b) => a.index - b.index)
             .map((h) => (
               <p key={h.index} className="rounded-lg bg-amber-100/70 px-3 py-2 text-sm">

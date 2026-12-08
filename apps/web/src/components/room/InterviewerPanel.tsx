@@ -1,27 +1,33 @@
 'use client';
 
-import { LIMITS, type ProblemDetail, truncateUtf8 } from '@pairprep/shared';
+import {
+  type HintAttestation,
+  LIMITS,
+  type ProblemDetail,
+  type RevealedHint,
+  truncateUtf8,
+} from '@pairprep/shared';
 import { useState } from 'react';
 import type * as Y from 'yjs';
 import type { HostNotes } from '@/lib/useHostNotes';
-import { useYArray } from '@/lib/yhooks';
 import { Button } from '../ui';
-import type { RevealedHint } from './ProblemPanel';
 
 /** Host-only tools: private notes (stored by the API) and hints to reveal to the room. */
 export function InterviewerPanel({
   notes: hostNotes,
   problem,
   hints,
+  revealed,
 }: {
   /** Owned by the workspace, so it survives switching tabs. */
   notes: HostNotes;
   problem: ProblemDetail | undefined;
   hints: Y.Array<RevealedHint>;
+  /** Hints already revealed, with valid signatures. */
+  revealed: HintAttestation[];
 }) {
   const { content: notes, state: save } = hostNotes;
   const [clipped, setClipped] = useState(false);
-  const revealed = useYArray(hints);
 
   function onNotesChange(next: string) {
     // The server limits notes in UTF-8 bytes, not characters.
@@ -85,8 +91,12 @@ export function InterviewerPanel({
               <Button
                 variant="secondary"
                 className="h-8 self-start text-xs"
-                disabled={isRevealed(index)}
-                onClick={() => hints.push([{ slug: problem.slug, index, text: hint }])}
+                disabled={isRevealed(index) || !problem.signedHints?.[index]}
+                onClick={() => {
+                  // The API signed this hint for the room, so guests can trust it.
+                  const signed = problem.signedHints?.[index];
+                  if (signed) hints.push([{ signed }]);
+                }}
                 data-testid={`reveal-hint-${index}`}
               >
                 {isRevealed(index) ? 'Shown to the room' : 'Show to the room'}

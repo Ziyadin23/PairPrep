@@ -1,12 +1,6 @@
 'use client';
 
-import type {
-  JoinRoomResponse,
-  LanguageId,
-  RunResult,
-  SharedOutput,
-  SubmissionResult,
-} from '@pairprep/shared';
+import type { JoinRoomResponse, SharedOutput, SignedPayload } from '@pairprep/shared';
 import { useCallback } from 'react';
 import type * as Y from 'yjs';
 import { ApiError } from './api';
@@ -37,20 +31,15 @@ export function useRunner(options: {
   const busy = !!running && Date.now() - running.at < STALE_RUN_MS;
 
   const execute = useCallback(
-    async <T extends RunResult | SubmissionResult>(
-      kind: 'run' | 'test',
-      language: LanguageId,
-      call: () => Promise<T>,
-    ) => {
+    async (kind: 'run' | 'test', call: () => Promise<{ signed: SignedPayload }>) => {
       const by = session.participant.name;
       output.set('running', { by, at: Date.now(), kind } satisfies RunningState);
       let next: SharedOutput;
       try {
-        const result = await call();
-        next =
-          kind === 'run'
-            ? { kind: 'run', by, at: Date.now(), language, result: result as RunResult }
-            : { kind: 'test', by, at: Date.now(), language, result: result as SubmissionResult };
+        // Only the API's signed copy goes into the room: browsers show a
+        // result only if its signature checks out.
+        const { signed } = await call();
+        next = { kind: 'result', signed };
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) onUnauthorized();
         next = { kind: 'error', by, at: Date.now(), message: describeError(err) };

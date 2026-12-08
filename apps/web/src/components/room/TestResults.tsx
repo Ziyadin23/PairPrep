@@ -1,6 +1,6 @@
 'use client';
 
-import type { RunStatus, SharedOutput } from '@pairprep/shared';
+import type { RunStatus, SubmissionResult } from '@pairprep/shared';
 
 const CASE_STATUS: Partial<Record<RunStatus, string>> = {
   OK: 'Wrong answer',
@@ -14,8 +14,7 @@ const CASE_STATUS: Partial<Record<RunStatus, string>> = {
 };
 
 /** Per-case results of a test submission. Example cases show their details; hidden ones don't. */
-export function TestResults({ output }: { output: SharedOutput & { kind: 'test' } }) {
-  const { result } = output;
+export function TestResults({ by, result }: { by: string; result: SubmissionResult }) {
   const allPassed = result.passed === result.total;
   const firstFailure = result.cases.find((c) => !c.passed && !c.hidden && c.status !== 'REJECTED');
   const compileError = result.cases.find((c) => c.status === 'COMPILE_ERROR');
@@ -29,7 +28,7 @@ export function TestResults({ output }: { output: SharedOutput & { kind: 'test' 
         >
           {result.passed} of {result.total} tests passed
         </span>
-        <span>run by {output.by}</span>
+        <span>run by {by}</span>
       </p>
 
       <ol className="flex flex-wrap gap-1.5" aria-label="Test cases">
