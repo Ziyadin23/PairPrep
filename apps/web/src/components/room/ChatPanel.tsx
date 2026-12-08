@@ -3,6 +3,7 @@
 import { type ChatMessage, LIMITS } from '@pairprep/shared';
 import { useEffect, useRef, useState } from 'react';
 import type * as Y from 'yjs';
+import { randomId } from '@/lib/id';
 import { useYArray } from '@/lib/yhooks';
 
 /** Room chat, stored in the shared document (so it is part of the replay). */
@@ -26,9 +27,7 @@ export function ChatPanel({
     const text = draft.trim();
     if (!text) return;
     chat.doc!.transact(() => {
-      chat.push([
-        { id: crypto.randomUUID(), name: me.name, color: me.color, text, ts: Date.now() },
-      ]);
+      chat.push([{ id: randomId(), name: me.name, color: me.color, text, ts: Date.now() }]);
       if (chat.length > LIMITS.chatHistoryMax) chat.delete(0, chat.length - LIMITS.chatHistoryMax);
     });
     setDraft('');
