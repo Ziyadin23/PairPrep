@@ -54,10 +54,16 @@
   - The whole production stack was verified locally under Podman through Caddy over HTTPS: sync, code runs, tests, replay, stats, Piston isolation (no DNS), and a backup restore.
   - `docs/DEPLOY.md` and the final README (architecture, sync, sandboxing, scaling, load test, decisions, limitations).
 
+- **Phase 8 — Run it on your own computer:**
+  - `docker-compose.yml` at the root now runs the whole app from the prebuilt GHCR images behind Caddy on one port (default 8080), so Docker is the only requirement. The development dependencies moved to `docker-compose.dev.yml`.
+  - First start generates the token-signing secret into a volume, applies migrations and installs the Piston runtimes (`PISTON_LANGUAGES` picks a subset).
+  - Works over plain HTTP from other devices on the network: chat ids no longer need `crypto.randomUUID`, which browsers only offer on HTTPS and localhost.
+  - Running a language whose runtime is not installed yet says so, instead of a generic error.
+  - Verified under Podman with fresh volumes: room creation, joining, Python and TypeScript runs through the proxy.
+
 ## Next
 
-- Deploy to a server: needs the server address, SSH access and a domain.
-- Then set the repository homepage and the `SITE_URL` variable to the live URL.
+- Optional: host it on a server (`docs/DEPLOY.md`). Needs a server address, SSH access and a domain; then set the repository homepage and the `SITE_URL` variable.
 
 ## Known issues
 

@@ -73,7 +73,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Start Piston
-        run: docker compose up -d piston
+        run: docker compose -f docker-compose.dev.yml up -d piston
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
@@ -121,7 +121,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Start Piston
-        run: docker compose up -d piston
+        run: docker compose -f docker-compose.dev.yml up -d piston
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
