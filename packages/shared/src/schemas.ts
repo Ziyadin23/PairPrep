@@ -47,10 +47,14 @@ export const notesSchema = z.object({
 });
 export type NotesInput = z.infer<typeof notesSchema>;
 
+/** Largest value of a PostgreSQL `bigint`, the type of update log ids. */
+const BIGINT_MAX = 9_223_372_036_854_775_807n;
+
 export const historyQuerySchema = z.object({
   after: z
     .string()
     .regex(/^\d{1,19}$/)
+    .refine((s) => BigInt(s) <= BIGINT_MAX, 'Cursor is out of range')
     .optional(),
   limit: z.coerce.number().int().min(1).max(5000).default(1000),
 });

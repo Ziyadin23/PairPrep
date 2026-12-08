@@ -71,6 +71,11 @@ describe('GET /rooms/:id/history', () => {
     );
     const id = await roomWithUpdates(1);
     expect((await request(ctx.server).get(`/rooms/${id}/history?after=abc`)).status).toBe(400);
+    // Fits the 19-digit pattern but not a Postgres bigint.
+    const tooBig = await request(ctx.server).get(`/rooms/${id}/history?after=9999999999999999999`);
+    expect(tooBig.status).toBe(400);
+    const max = await request(ctx.server).get(`/rooms/${id}/history?after=9223372036854775807`);
+    expect(max.status).toBe(200);
   });
 });
 
