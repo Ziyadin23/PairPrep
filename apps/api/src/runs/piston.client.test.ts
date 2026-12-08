@@ -35,3 +35,14 @@ describe('PistonClient with TypeScript', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe('PistonClient errors', () => {
+  it('says when a language runtime is not installed yet', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ message: 'go-* runtime is unknown' }), { status: 400 }),
+    );
+    const result = await client.execute({ language: 'go', code: 'package main\nfunc main() {}' });
+    expect(result.status).toBe('INTERNAL_ERROR');
+    expect(result.stderr).toMatch(/not installed in the code runner yet/);
+  });
+});
