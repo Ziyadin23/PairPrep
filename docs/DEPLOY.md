@@ -6,7 +6,8 @@ certificate. Every push to `main` that passes CI builds images, pushes them to
 GitHub Container Registry and deploys them over SSH.
 
 ```
-GitHub Actions: lint/typecheck/test → e2e → sandbox → build & push images → deploy over SSH
+GitHub Actions: [lint/typecheck/test, e2e, sandbox] (parallel) → build & push multi-arch images → deploy over SSH
+                └─ sandbox-compiled (Java, C++, Go — main / weekly / manual, non-blocking)
 Server (/opt/pairprep): caddy → web, api, realtime ─ postgres, redis, piston (no network), backup
 ```
 
@@ -43,23 +44,32 @@ Server (/opt/pairprep): caddy → web, api, realtime ─ postgres, redis, piston
    gh secret set DEPLOY_KNOWN_HOSTS --body "$(ssh-keyscan -H 203.0.113.10)"
    gh secret set DOMAIN --body "pairprep.example.com"
    gh secret set ACME_EMAIL --body "you@example.com"
-   gh secret set POSTGRES_PASSWORD --body "$(openssl rand -base64 24)"
+   gh secret set POSTGRES_PASSWORD --body "$(openssl rand -hex 24)"
    gh secret set TOKEN_SECRET --body "$(openssl rand -base64 32)"
    ```
 
+   (`POSTGRES_PASSWORD` uses hex so it never contains `/`, `+`, or `=` characters
+   that would need percent-encoding inside `DATABASE_URL`.)
+
 4. **Deploy:** push to `main`, or re-run the latest CI run. The `deploy` job:
    - copies `docker-compose.prod.yml`, `Caddyfile` and the scripts to `/opt/pairprep`;
-   - writes `/opt/pairprep/.env` from the secrets (mode 600; never committed);
+   - writes `/opt/pairprep/.env` from the secrets and optional repository variables
+     (`RUN_CONCURRENCY`, `RUN_QUEUE_MAX`, `SUBMISSION_CASE_CONCURRENCY`,
+     `BACKUP_KEEP_DAYS`, `BACKUP_INTERVAL_SECONDS`, `ROOM_RETENTION_DAYS`),
+     mode 600, never committed (note: hand edits to `/opt/pairprep/.env` are
+     overwritten on the next CI deploy — set tuning knobs as GitHub Actions
+     variables instead);
    - pulls the images for the commit, runs database migrations, and restarts the stack;
    - installs Piston's language runtimes on the first deploy. Piston joins the
      outbound network only for that install and is otherwise cut off;
    - checks `https://$DOMAIN/api/health` and `https://$DOMAIN/ws/health`.
 
-5. **Turn on uptime checks:** `gh variable set SITE_URL --body "https://pairprep.example.com"`.
-   The `Uptime` workflow then checks the site every 15 minutes and opens a
-   "Site is down" issue (closed automatically on recovery). For alerts faster
-   than GitHub's cron, also point an external monitor such as UptimeRobot at
-   `/api/health`.
+5. **Turn on uptime checks:** `gh variable set SITE_URL --body "https://pairprep.example.com"`,
+   and uncomment the `schedule:` trigger in `.github/workflows/uptime.yml`
+   (paused by default until a server is live). The `Uptime` workflow then checks
+   the site every 15 minutes and opens a "Site is down" issue (closed
+   automatically on recovery). For alerts faster than GitHub's cron, also point
+   an external monitor such as UptimeRobot at `/api/health`.
 
 Until `DEPLOY_HOST` is set, the deploy job skips itself and CI stays green.
 

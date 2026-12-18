@@ -39,9 +39,11 @@ PairPrep/
 │   ├── docker-compose.scale.yml  2 realtime instances behind Caddy (Phase 5)
 │   ├── docker-compose.prod.yml   single-VPS production stack (Phase 7)
 │   ├── Caddyfile                 production reverse proxy + HTTPS
-│   └── piston/                   Piston config and package install script
-├── scripts/                 load test, backups, deploy helpers
-├── docs/                    PLAN, DECISIONS, PROGRESS, LOAD_TEST
+│   ├── backup/                   nightly pg_dump backup script
+│   ├── deploy/                   server bootstrap, deploy, and Piston setup scripts
+│   └── piston/                   Piston config, rootless overlay, and package installer
+├── scripts/                 load-test script (`load-test.mjs`)
+├── docs/                    PLAN, DECISIONS, PROGRESS, DEPLOY, LOAD_TEST
 └── .github/workflows/       CI and deploy
 ```
 
@@ -77,6 +79,8 @@ model Room {
   snapshots DocSnapshot[]
   runs      CodeRun[]
   note      HostNote?
+
+  @@index([lastActiveAt])
 }
 
 /// Append-only log of Yjs updates. `id` is a global sequence; ordering within a
@@ -140,7 +144,7 @@ model DailyMetric {
 }
 
 enum RunKind   { RUN TEST }
-enum RunStatus { OK RUNTIME_ERROR COMPILE_ERROR TIMEOUT OUTPUT_LIMIT MEMORY_LIMIT REJECTED INTERNAL_ERROR }
+enum RunStatus { OK WRONG_ANSWER RUNTIME_ERROR COMPILE_ERROR TIMEOUT OUTPUT_LIMIT MEMORY_LIMIT REJECTED INTERNAL_ERROR }
 ```
 
 Problems are not in the database. The bank is versioned TypeScript in
@@ -150,36 +154,42 @@ Problems are not in the database. The bank is versioned TypeScript in
 
 One `Y.Doc` per room, with these top-level types:
 
-| Name     | Type                   | Contents                                                                            |
-| -------- | ---------------------- | ----------------------------------------------------------------------------------- |
-| `code`   | `Y.Text`               | The editor buffer, bound to Monaco by y-monaco                                      |
-| `meta`   | `Y.Map`                | `language`, `problemSlug`, `timer` (`{ durationMs, startedAt, pausedRemainingMs }`) |
-| `chat`   | `Y.Array<ChatMessage>` | `{ id, name, color, text, ts }`, capped at the last 500                             |
-| `output` | `Y.Map`                | Latest run or test result, so everyone sees the same output panel                   |
-| `hints`  | `Y.Array<string>`      | Hints the host has revealed to the room                                             |
+| Name          | Type                       | Contents                                                                                            |
+| ------------- | -------------------------- | --------------------------------------------------------------------------------------------------- |
+| `code`        | `Y.Text`                   | The editor buffer, bound to Monaco by y-monaco                                                      |
+| `meta`        | `Y.Map`                    | `language`, `problemSlug`, `stdin`, `timer` (`{ durationMs, startedAt, remainingMs }`, server time) |
+| `chat`        | `Y.Array<ChatMessage>`     | `{ id, name, color, text, ts }`, capped at the last 500                                             |
+| `output`      | `Y.Map`                    | `running` (`{ by, kind, at }` in server time) and `latest` (Ed25519-signed result envelope)         |
+| `hints`       | `Y.Array<SignedPayload>`   | Ed25519-signed hints the host has revealed to the room                                              |
+| `customTests` | `Y.Array<CustomTestEntry>` | Shared custom input/expected test cases (`{ id, input, expected }`, capped at 10)                   |
 
 Presence is **not** in the document. It travels over the awareness protocol:
-`{ user: { name, color, role }, cursor }`, with the cursor and selection set by y-monaco.
+`{ user: { id, name, color, role }, cursor }`, with the cursor and selection set by y-monaco and
+the `user` object enforced on the realtime server from the participant's verified token.
 The host's private notes are not in the document either: the API stores them
 and serves them only to the host.
 
 ## 5. API endpoints
 
-| Method | Path                     | Auth              | Purpose                                                         |
-| ------ | ------------------------ | ----------------- | --------------------------------------------------------------- |
-| GET    | `/health`                | —                 | Liveness and readiness (database, Redis)                        |
-| POST   | `/rooms`                 | rate-limited (IP) | Create a room → `{ room, hostKey }`                             |
-| GET    | `/rooms/:id`             | —                 | Room metadata                                                   |
-| POST   | `/rooms/:id/join`        | —                 | `{ displayName, hostKey? }` → `{ token, participant }`          |
-| GET    | `/rooms/:id/history`     | —                 | Paged update log for replay: `?after=<id>&limit=`               |
-| GET    | `/rooms/:id/notes`       | host token        | Private interviewer notes                                       |
-| PUT    | `/rooms/:id/notes`       | host token        | Save notes                                                      |
-| POST   | `/rooms/:id/runs`        | participant token | Run code with optional stdin → result                           |
-| POST   | `/rooms/:id/submissions` | participant token | Run code against a problem's hidden tests → per-case pass/fail  |
-| GET    | `/languages`             | —                 | Supported languages                                             |
-| GET    | `/problems`              | —                 | Problem list (slug, title, difficulty, tags)                    |
-| GET    | `/problems/:slug`        | —                 | Statement, examples, starter code; hints only with a host token |
-| GET    | `/analytics/summary`     | —                 | Anonymous counters for the stats page                           |
+| Method | Path                      | Auth / Limits                       | Purpose                                                                    |
+| ------ | ------------------------- | ----------------------------------- | -------------------------------------------------------------------------- |
+| GET    | `/health`                 | —                                   | Readiness (database, Redis, Piston, queue depth)                           |
+| GET    | `/health/live`            | —                                   | Liveness probe (process up, no dependency checks)                          |
+| GET    | `/time`                   | —                                   | Server timestamp (`{ now }`) for client clock sync (timer & running state) |
+| GET    | `/signing-key`            | —                                   | Ed25519 public key used to verify signed run/test outputs and host hints   |
+| POST   | `/rooms`                  | IP rate limit                       | Create a room → `{ room, hostKey }`                                        |
+| GET    | `/rooms/:id`              | —                                   | Room metadata                                                              |
+| POST   | `/rooms/:id/join`         | IP rate limit                       | `{ displayName, hostKey? }` → `{ token, participant }`                     |
+| GET    | `/rooms/:id/history`      | IP rate limit                       | Paged update log for replay: `?after=<id>&limit=`                          |
+| GET    | `/rooms/:id/notes`        | host token + IP rate limit          | Private interviewer notes                                                  |
+| PUT    | `/rooms/:id/notes`        | host token + IP rate limit          | Save notes                                                                 |
+| POST   | `/rooms/:id/runs`         | participant token + run rate limits | Run code with optional stdin → signed result                               |
+| POST   | `/rooms/:id/submissions`  | participant token + run rate limits | Run code against a problem's hidden tests → signed per-case pass/fail      |
+| POST   | `/rooms/:id/custom-tests` | participant token + run rate limits | Run code against custom input/expected cases → signed per-case pass/fail   |
+| GET    | `/languages`              | —                                   | Supported languages                                                        |
+| GET    | `/problems`               | —                                   | Problem list (slug, title, difficulty, tags)                               |
+| GET    | `/problems/:slug`         | optional host token                 | Statement, examples, starter code; signed hints only with a host token     |
+| GET    | `/analytics/summary`      | —                                   | Anonymous counters for the stats page (15 s cache)                         |
 
 Tokens are sent as `Authorization: Bearer <token>`. Errors use a consistent
 `{ statusCode, error, message }` shape. Request bodies are validated with zod
@@ -267,10 +277,11 @@ which sync step 2 sends back.
 
 **Replay.** `GET /rooms/:id/history` returns the log in pages
 (`{ id, ts, update: base64 }`). The replay page applies updates in order to a
-fresh `Y.Doc` and renders the `code` text in a read-only Monaco editor. Play/pause
-and 1×/2×/4×/8× speed schedule each step using the real gap between timestamps,
-with idle gaps capped at 2 s. A scrubber jumps by re-applying from the start
-(fast, because applying updates takes microseconds).
+fresh `Y.Doc` (up to 50,000 steps, with a checkpoint every 250 steps) and renders
+the `code` text in a read-only Monaco editor. Play/pause and 1×/2×/4×/8×/16×
+speed schedule each step using the real gap between timestamps, with idle gaps
+capped at 2 s. A scrubber jumps by restoring the nearest checkpoint and
+re-applying forward.
 
 ## 8. Code execution
 
@@ -292,9 +303,13 @@ Run button → POST /rooms/:id/runs → rate limits (Redis token buckets)
   `503` right away instead of queueing more.
 - Rate limits (token bucket in a Lua script, so it is atomic): per participant
   10 runs/min, per room 30 runs/min, per IP 40 runs/min. Responds `429` with `Retry-After`.
-- Submissions run each hidden test case as a separate execution (stdin in,
-  stdout compared after normalisation) and report pass/fail per case. Expected
-  output and input of hidden cases are never sent to the client.
+- Submissions run each test case as a separate execution (stdin in, stdout
+  compared after normalisation) and report pass/fail per case. Case 0 runs alone
+  first so a compile error skips the rest immediately; remaining cases run with
+  bounded concurrency (`SUBMISSION_CASE_CONCURRENCY`, default 3) and preserve
+  deterministic case order. Expected output and input of hidden cases never
+  leave the server. Custom test runs (`POST /rooms/:id/custom-tests`) follow
+  the same execution and Ed25519 signing path.
 
 ## 9. Scaling (Phase 5)
 

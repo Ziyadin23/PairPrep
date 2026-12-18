@@ -37,7 +37,8 @@ Each entry: the decision, the alternatives considered, and why.
 ### D7. Problems use stdin/stdout with JSON lines
 
 - **Alternatives:** function-signature harnesses generated for each language.
-- **Why:** each test is "this input → this output", so one checker works for every language and nothing per language can go wrong. Inputs are one JSON value per line. Starter code for JavaScript, TypeScript and Python is generated from the problem's function signature: it parses the lines, calls `solve(...)` and prints JSON, so it still feels like writing a function. Java, C++ and Go get a generic stdin starter.
+- **Why:** each test is "this input → this output", so one checker works for every language and nothing per language can go wrong. Inputs are one JSON value per line. Starter code for JavaScript, TypeScript and Python is generated from the problem's function signature: it parses the lines, calls `solve(...)` and prints JSON, so it still feels like writing a function. Java, C++ and Go originally got a generic stdin starter.
+- **Amended by D49:** Java, C++ and Go now also receive typed function-signature starters with self-contained JSON-line I/O harnesses.
 
 ### D8. Shared state (language, problem, timer, chat, output, revealed hints) lives in the Yjs document
 
@@ -123,7 +124,8 @@ Each entry: the decision, the alternatives considered, and why.
 ### D24. The client that ran the code publishes the result to the room
 
 - **Alternatives:** the API broadcasts results through the realtime server.
-- **Why:** the result is already in that client's HTTP response, and the shared Yjs `output` map spreads it to everyone (and into replay) with no extra channel between API and realtime. A malicious participant could forge a result, but only in their own practice room.
+- **Why:** the result is already in that client's HTTP response, and the shared Yjs `output` map spreads it to everyone (and into replay) with no extra channel between API and realtime.
+- **Superseded on trust by D46:** results still travel through the shared `output` map, but are now Ed25519-signed by the API (including SHA-256 hashes of code and stdin), so participants cannot forge or silently alter them.
 
 ### D25. Shared stdin is last-writer-wins
 
@@ -144,6 +146,7 @@ Each entry: the decision, the alternatives considered, and why.
 
 - **Alternatives:** one sandbox run with a per-language harness that loops over all cases.
 - **Why:** separate runs give an honest pass or fail and a time for each case, with no harness to maintain for each language. Stopping after a compile error or timeout keeps a broken submission from costing up to 15 × 5 seconds.
+- **Amended by D48:** case 0 still runs alone first to stop early on compile errors, while remaining cases run with bounded concurrency (`SUBMISSION_CASE_CONCURRENCY`, default 3).
 
 ### D29. Anyone in the room can control the timer; only the host gets notes and hints
 
@@ -158,7 +161,7 @@ Each entry: the decision, the alternatives considered, and why.
 ### D31. Redis pub/sub relay with one channel per room and a sync request on load
 
 - **Alternatives:** sticky sessions (all clients of a room on one instance); y-redis; a shared Redis stream per room.
-- **Why:** with pub/sub, any instance can serve any client, so the load balancer needs no room-aware routing and an instance can be drained at any time. Instances subscribe only to rooms they have loaded. A newly loaded instance asks the others for updates that are not in Postgres yet, by sending its state vector. Pub/sub is fire-and-forget, but a lost message is not lost text: Yjs sync step 1/2 on the next reconnect fills any gap, and the originating instance has stored the update.
+- **Why:** with pub/sub, any instance can serve any client, so correctness never depends on sticky routing and an instance can be drained at any time. In production (`infra/Caddyfile`, `infra/docker-compose.scale.yml`), Caddy also hashes the room query parameter to keep a room's clients on one instance when healthy (cutting total CPU by ~1/3 in load tests), while Redis pub/sub keeps rooms synced across rebalancing and failover. Instances subscribe only to rooms they have loaded. A newly loaded instance asks the others for updates that are not in Postgres yet, by sending its state vector. Pub/sub is fire-and-forget, but a lost message is not lost text: Yjs sync step 1/2 on the next reconnect fills any gap, and the originating instance has stored the update.
 
 ### D32. Each update is stored by the instance whose client sent it
 
@@ -233,4 +236,24 @@ Each entry: the decision, the alternatives considered, and why.
 ### D46. Results and hints travel signed through the shared document; presence comes from the token
 
 - **Alternatives:** the realtime server inspecting every Yjs update and rejecting changes to protected keys; a separate document per permission level; having the API write results into the room through Redis.
-- **Why:** any participant can write to the shared document, so a candidate could write "13 of 13 tests passed" or a fake hint by hand. Checking Yjs updates key by key is fragile (an item's parent is often implied by its neighbours, not encoded), while a signature is simple to check. The API signs each run result and each hint it gives a host with an Ed25519 key derived from `TOKEN_SECRET`. Browsers fetch the public key from `/signing-key` and show a result or hint only if its signature is valid and it names their room. They verify with `@noble/curves`, because WebCrypto is missing on plain-HTTP pages such as `http://192.168.x.x` (D43). Presence is enforced on the realtime server instead: it replaces the `user` field of each awareness update with the token's claims, and a connection may only change its own awareness states. Each room is also capped at `MAX_ROOM_BYTES` (16 MB) of stored updates. Chat messages are still unsigned and could carry a false name; that is a known gap.
+- **Why:** any participant can write to the shared document, so a candidate could write "13 of 13 tests passed" or a fake hint by hand. Checking Yjs updates key by key is fragile (an item's parent is often implied by its neighbours, not encoded), while a signature is simple to check. The API signs each run result, submission, custom test run and each hint it gives a host with an Ed25519 key derived from `TOKEN_SECRET`. Run/test envelopes also include `codeSha256` (and `stdinSha256` for free runs) so browsers flag when code was edited after the result was produced. Browsers fetch the public key from `/signing-key` and show a result or hint only if its signature is valid and it names their room. They verify with `@noble/curves`, because WebCrypto is missing on plain-HTTP pages such as `http://192.168.x.x` (D43). Presence is enforced on the realtime server instead: it replaces the `user` field of each awareness update with the token's claims, and a connection may only change its own awareness states (up to 2 client IDs). Each room is also capped at `MAX_ROOM_BYTES` (16 MB) of stored updates; crossing the cap closes connections with code `4413` after syncing the final document so browsers switch to a read-only view. Chat messages are still unsigned and could carry a false name; that is a known gap.
+
+### D47. Server-synchronized clock (`GET /time`) for shared timer and runner busy state
+
+- **Alternatives:** rely on each browser's `Date.now()`; run a server-side countdown tick per room.
+- **Why:** browsers with clocks skewed by minutes disagreed on remaining interview time and could leave the shared "Running…" indicator stuck or prematurely unlocked. `GET /time` lets each browser compute a small offset once (with automatic retry on reconnect) using half the round-trip latency, so the timer (`{ durationMs, startedAt, remainingMs }`) and the 2-minute runner staleness check agree within a second across skewed machines without server-side per-room timers.
+
+### D48. Bounded parallel test execution (`SUBMISSION_CASE_CONCURRENCY`) with serial case-0 preflight
+
+- **Alternatives:** strictly sequential test cases; running every case in parallel at once; a custom multi-case loop inside each language harness.
+- **Why:** sequential execution made compiled languages (C++, Java) slow across 10–15 cases because Piston compiles each request independently. Running case 0 alone first preserves immediate short-circuiting on compile errors, and running the remaining cases with bounded concurrency (`SUBMISSION_CASE_CONCURRENCY`, default 3) cuts wall-clock submission time ~2–3× while keeping Piston within `PISTON_MAX_CONCURRENT_JOBS` and preserving deterministic case order.
+
+### D49. Typed JSON-line starter harnesses for Java, C++ and Go, plus per-language Piston thread overrides
+
+- **Alternatives:** leave Java, C++ and Go with generic stdin templates; add third-party JSON libraries to Piston.
+- **Why:** generic templates forced candidates in Java/C++/Go to spend interview minutes writing boilerplate JSON parsers. Self-contained harnesses in `starter.ts` (using `encoding/json` in Go and tiny zero-dependency JSON-line parsers/formatters in Java 15 and C++17) let every language start from a typed function signature while keeping the single stdin/stdout checker (D7). Testing against real Piston on multi-core hosts also uncovered `go run` exceeding `PISTON_MAX_PROCESS_COUNT=64` because Go spawns threads proportional to host cores; `PISTON_LIMIT_OVERRIDES` raises process limits for Go (256) and Java (128) only, keeping the tight 64-process fork-bomb cap for Python, JS and C++.
+
+### D50. Dedicated signed `POST /rooms/:id/custom-tests` endpoint and room-synced custom cases
+
+- **Alternatives:** run custom cases client-side by firing N sequential `POST /rooms/:id/runs` calls; keep custom tests local to one browser.
+- **Why:** firing N separate run requests from the browser burned through per-participant rate limits and bypassed the signed `TestResults` diff view. A dedicated `POST /rooms/:id/custom-tests` endpoint executes up to 10 custom cases in one queued job (with the same case-0 compile short-circuit and `SUBMISSION_CASE_CONCURRENCY` worker pool), returns an Ed25519-signed `custom-test` envelope bound to `codeSha256`, and shares the interactive diff inspector. Storing cases in a room-synced `Y.Array('customTests')` lets both participants edit edge cases together.

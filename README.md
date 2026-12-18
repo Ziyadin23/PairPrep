@@ -8,13 +8,16 @@ works through a practice problem against a shared timer. Afterwards, the room
 can be replayed keystroke by keystroke to see how the solution was written.
 
 - No signup: the room link is the invitation; guests pick a display name.
-- One shared Monaco editor per room (Yjs CRDT), with presence, cursors and
-  selections; survives reconnects and offline edits.
+- One shared Monaco editor per room (Yjs CRDT), with verified presence, cursors,
+  selections, and customizable editor settings; survives reconnects and offline edits.
 - JavaScript, TypeScript, Python, Java, C++ and Go, run in self-hosted
   [Piston](https://github.com/engineer-man/piston) with strict limits.
-- 13 original practice problems with examples and hidden tests, a shared timer,
-  room chat, and an interviewer mode with private notes and hints.
-- Replay of any room's history, and an anonymous usage dashboard. No trackers.
+- 13 original practice problems with examples, hidden tests, interactive diff
+  inspector, room-synced custom test cases, typed starters in all six languages,
+  a server-synced timer, room chat, and an interviewer mode with private notes
+  and signed hints.
+- Resizable workspace panes with light and dark themes, mobile drawer support,
+  keystroke-by-keystroke room replay, and an anonymous usage dashboard. No trackers.
 
 ## Quick start
 
@@ -72,9 +75,18 @@ docker compose logs -f piston-setup
 To install fewer languages and save space, create a `.env` file next to
 `docker-compose.yml` before the first start, for example
 `PISTON_LANGUAGES=python node` (Python, JavaScript and TypeScript, about 1.2 GB).
-The choices are `node` (JavaScript and TypeScript), `python`, `java`, `gcc`
-(C++) and `go`. To add a language later, add it to the list and run
-`docker compose up -d` again.
+The choices and installed Piston runtime versions are:
+
+- `node` — Node.js 20.11 (runs JavaScript, and TypeScript after esbuild type stripping)
+- `python` — Python 3.12
+- `java` — Java 15 (no `record` classes)
+- `gcc` — GCC 10.2 (C++17)
+- `go` — Go 1.16 (no generics, `slices` package, or `min`/`max` builtins)
+
+To add a language later, add it to the list and run `docker compose up -d` again.
+Compiled languages recompile per test case inside Piston; with parallel test
+execution (`SUBMISSION_CASE_CONCURRENCY=3`, default), a 10-case submission
+typically finishes in ~1 s (Go), ~3.6 s (Java), or ~7.5 s (C++).
 
 ### Pair with someone
 
@@ -104,17 +116,19 @@ reach too, then copy the link.
 Rooms and their history are kept in Docker volumes on your computer between
 restarts. Optional settings go in `.env` next to `docker-compose.yml`:
 
-| Setting            | Default | What it does                                                  |
-| ------------------ | ------- | ------------------------------------------------------------- |
-| `PAIRPREP_PORT`    | `8080`  | The port PairPrep is served on.                               |
-| `PISTON_LANGUAGES` | all     | Runtimes to install, separated by spaces (see above).         |
-| `PAIRPREP_VERSION` | latest  | Image tag to run: `latest`, or a commit SHA to pin a version. |
+| Setting                       | Default | What it does                                                                  |
+| ----------------------------- | ------- | ----------------------------------------------------------------------------- |
+| `PAIRPREP_PORT`               | `8080`  | The port PairPrep is served on.                                               |
+| `PISTON_LANGUAGES`            | all     | Runtimes to install, separated by spaces (see above).                         |
+| `PAIRPREP_VERSION`            | latest  | Image tag to run: `latest`, or a commit SHA to pin a version.                 |
+| `ROOM_RETENTION_DAYS`         | `0`     | Prune inactive rooms older than this many days (`0` keeps rooms forever).     |
+| `SUBMISSION_CASE_CONCURRENCY` | `3`     | Max test cases run concurrently per submission after case 0 compiles cleanly. |
 
 ### Notes
 
-- **x86-64 only.** The images are built for x86-64 (Intel and AMD) computers.
-  Apple Silicon Macs run them through emulation, which is untested and may not
-  work for the code runner.
+- **Architectures.** The `web`, `api` and `realtime` images are published for
+  both `linux/amd64` and `linux/arm64` (Apple Silicon / ARM servers). Piston
+  itself is `linux/amd64` only, so ARM hosts run Piston under emulation.
 - **Windows:** use Docker Desktop with the WSL 2 backend (the default).
 - **Linux with rootless Docker or Podman:** if the code runner fails with a
   `cpuset` error, add the overlay that skips that cgroup controller:
@@ -200,8 +214,19 @@ nothing on the client is custom.
 - **Editing:** Yjs is a CRDT. Concurrent edits merge deterministically without a
   central lock, and every client ends with identical text. The Playwright suite
   has two browsers typing at the same moment to prove it.
-- **Presence:** names, colours, cursors and selections travel over the awareness
-  protocol and are never persisted.
+- **Presence:** names, colours, roles, cursors and selections travel over the
+  awareness protocol and are never persisted. The realtime server rewrites each
+  client's `user` field from its verified token so participants cannot spoof
+  another user's name or host badge.
+- **Signed outputs and hints:** run results, problem submissions, custom test
+  results and revealed hints travel through the Yjs document signed with an
+  Ed25519 key derived from `TOKEN_SECRET`. Results include SHA-256 hashes of the
+  code and stdin that produced them, so browsers flag stale results if the code
+  changes afterwards.
+- **Room size cap:** each room is capped at `MAX_ROOM_BYTES` (default 16 MB of
+  stored updates). When a room reaches the cap, the realtime server closes
+  connections with code `4413` after syncing the final document, and browsers
+  switch to a read-only view with links to replay or start a fresh room.
 - **Reconnects and offline edits:** the provider reconnects with backoff, and
   sync step 1/2 exchanges exactly what each side is missing. Edits are also kept
   in IndexedDB, so a reload while offline loses nothing.
@@ -304,8 +329,17 @@ Every significant choice is recorded with its alternatives in
   hints), so one sync path covers it all and replay includes it for free.
 - **An append-only log kept forever, plus snapshots:** exact replay and bounded
   load time.
-- **Problems as stdin/stdout JSON lines**, so one checker works for every
-  language. Hidden cases come from seeded generators and reference solutions.
+- **Problems as stdin/stdout JSON lines**, with typed function-signature
+  starters and self-contained JSON-line harnesses generated for all six
+  languages (JavaScript, TypeScript, Python, Java, C++ and Go). Hidden cases
+  come from seeded generators and reference solutions.
+- **Signed results & hints + server-verified presence (D46),** so participants
+  cannot forge passing test results, host hints, or cursor identities even
+  though shared state travels through Yjs.
+- **Server-synchronized clock (`GET /time`, D47),** keeping the shared countdown
+  timer and runner busy state consistent across browsers with skewed clocks.
+- **Bounded parallel test execution (D48),** running case 0 first to catch
+  compile errors early and executing remaining cases concurrently in order.
 - **TypeScript has its types stripped by esbuild and runs on Node**, because
   Piston's TypeScript runtime is stuck on an ES5 target.
 - **Daily anonymous counters only** for analytics, with no events and no identifiers.
@@ -320,12 +354,16 @@ Postgres backups, health checks, uptime monitoring) and a CI/CD pipeline
 
 ## Known limitations
 
-- **Presence names are not verified.** The token fixes who may join, but a
-  client can show a different name in its cursor label. The shared output and
-  stdin can also be edited by any participant. Fine for practice rooms, not for
-  assessments.
-- **The shared timer uses each browser's clock**, so clients with skewed clocks
-  can differ by a few seconds.
+- **Shared document write model:** any participant in a room can edit the code,
+  stdin, custom tests, language, problem and timer, and chat messages carry
+  self-declared display names (unsigned). Run/test results and revealed hints
+  are Ed25519-signed by the API (and results are tied to SHA-256 hashes of the
+  code and stdin), and presence names and roles come from the verified token.
+  Fine for practice rooms, not for proctored assessments.
+- **Full rooms become read-only:** once a room reaches `MAX_ROOM_BYTES`
+  (default 16 MB of stored updates), no further edits are saved; the realtime
+  server closes connections with `4413` and browsers show the final code
+  read-only with links to replay or start a new room.
 - **The host key lives in the creator's browser.** Clearing site data on that
   device loses host status for the room.
 - **TypeScript type errors are not reported**, only syntax errors (see above).
@@ -334,10 +372,9 @@ Postgres backups, health checks, uptime monitoring) and a CI/CD pipeline
   backups stay there unless you copy them off; the local setup makes no backups.
 - **The local setup serves plain HTTP.** That is fine on your own computer and
   network; use a tunnel that adds HTTPS (see above) to reach it over the internet.
-- **No retention job yet:** rooms and their history are kept until removed by
-  hand. Replay loads at most 50,000 steps.
-- **No Content-Security-Policy header yet.** Monaco's workers and inline styles
-  need a carefully tuned policy.
+- **Retention is opt-in:** rooms and history are kept forever by default unless
+  `ROOM_RETENTION_DAYS` is set to a positive number. Replay loads at most 50,000
+  steps.
 - **Load tests ran on one machine**, without real network latency (see the report).
 
 ## Progress
