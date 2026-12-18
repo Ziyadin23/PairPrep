@@ -50,14 +50,22 @@ export function buildPistonRequest(req: ExecuteRequest) {
     compile_timeout: LIMITS.compileTimeoutMs,
     compile_cpu_time: LIMITS.compileTimeoutMs,
     run_memory_limit: LIMITS.runMemoryBytes,
+    compile_memory_limit: LIMITS.compileMemoryBytes,
   };
 }
 
 /** Turns Piston's response into PairPrep's result, enforcing the output cap again. */
 export function mapPistonResponse(response: PistonResponse): RunResult {
   const compile = response.compile;
-  if (compile && (compile.code !== 0 || compile.status === 'TO')) {
-    return finish(compile, compile.status === 'TO' ? 'TIMEOUT' : 'COMPILE_ERROR');
+  if (
+    compile &&
+    (compile.code !== 0 ||
+      compile.status === 'TO' ||
+      compile.status === 'OL' ||
+      compile.status === 'EL' ||
+      compile.status === 'XX')
+  ) {
+    return finish(compile, compileStatusOf(compile));
   }
   const run = response.run;
   if (!run) {
@@ -72,6 +80,21 @@ export function mapPistonResponse(response: PistonResponse): RunResult {
     };
   }
   return finish(run, statusOf(run));
+}
+
+function compileStatusOf(stage: PistonStage): RunStatus {
+  switch (stage.status) {
+    case 'TO':
+      return 'TIMEOUT';
+    case 'OL':
+    case 'EL':
+      return 'OUTPUT_LIMIT';
+    case 'XX':
+      return 'INTERNAL_ERROR';
+  }
+  const killed = stage.signal === 'SIGKILL' || stage.code === 137;
+  if (killed && (stage.memory ?? 0) >= LIMITS.compileMemoryBytes * 0.95) return 'MEMORY_LIMIT';
+  return 'COMPILE_ERROR';
 }
 
 function statusOf(stage: PistonStage): RunStatus {

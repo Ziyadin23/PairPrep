@@ -6,6 +6,7 @@ import {
   joinRoomSchema,
 } from '@pairprep/shared';
 import type { Request } from 'express';
+import { normalizeClientIp } from '../common/ip';
 import { RoomIdPipe } from '../common/room-id.pipe';
 import { APP_CONFIG, type AppConfig } from '../config';
 import { ZodPipe } from '../common/zod.pipe';
@@ -23,8 +24,9 @@ export class RoomsController {
   @Post()
   async create(@Req() req: Request, @Body(new ZodPipe(createRoomSchema)) body: CreateRoomInput) {
     const perMinute = this.config.ROOMS_PER_MINUTE;
+    const ip = normalizeClientIp(req.ip);
     await this.rateLimit.enforce([
-      { key: `rooms:create:ip:${req.ip}`, capacity: perMinute, refillPerSecond: perMinute / 60 },
+      { key: `rooms:create:ip:${ip}`, capacity: perMinute, refillPerSecond: perMinute / 60 },
     ]);
     return this.rooms.create(body);
   }
@@ -41,8 +43,14 @@ export class RoomsController {
     @Param('id', RoomIdPipe) id: string,
     @Body(new ZodPipe(joinRoomSchema)) body: JoinRoomInput,
   ) {
+    const ip = normalizeClientIp(req.ip);
+    const joinsPerMinute = Math.max(30, this.config.ROOMS_PER_MINUTE * 3);
     await this.rateLimit.enforce([
-      { key: `rooms:join:ip:${req.ip}`, capacity: 30, refillPerSecond: 30 / 60 },
+      {
+        key: `rooms:join:ip:${ip}`,
+        capacity: joinsPerMinute,
+        refillPerSecond: joinsPerMinute / 60,
+      },
     ]);
     return this.rooms.join(id, body);
   }

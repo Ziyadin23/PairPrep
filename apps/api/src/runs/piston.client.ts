@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import type { RunResult } from '@pairprep/shared';
-import { type Message, transformSync } from 'esbuild';
+import { LIMITS, type RunResult, truncateUtf8 } from '@pairprep/shared';
+import { type Message, transform } from 'esbuild';
 import { APP_CONFIG, type AppConfig } from '../config';
 import {
   buildPistonRequest,
@@ -24,9 +24,9 @@ export class PistonClient {
 
   async execute(req: ExecuteRequest): Promise<RunResult> {
     if (req.language === 'typescript') {
-      const stripped = stripTypes(req.code);
+      const stripped = await stripTypeScript(req.code);
       if ('error' in stripped) return compileError(stripped.error);
-      req = { ...req, code: stripped.code };
+      req = { ...req, language: 'javascript', code: stripped.code };
     }
     let res: Response;
     try {
@@ -50,36 +50,57 @@ export class PistonClient {
       }
       return internalError('The code runner could not run this code.');
     }
-    return mapPistonResponse((await res.json()) as PistonResponse);
+    let body: PistonResponse;
+    try {
+      body = (await res.json()) as PistonResponse;
+    } catch (err) {
+      this.logger.error(`Piston returned invalid response body: ${String(err)}`);
+      return internalError('The code runner returned an invalid response.');
+    }
+    return mapPistonResponse(body);
   }
 
+  private healthCache: { ok: boolean; at: number } | null = null;
+
   async isHealthy(): Promise<boolean> {
+    const cacheMs = this.config.NODE_ENV === 'test' ? 0 : 5_000;
+    if (cacheMs > 0 && this.healthCache && Date.now() - this.healthCache.at < cacheMs) {
+      return this.healthCache.ok;
+    }
+    let ok = false;
     try {
       const res = await fetch(`${this.config.PISTON_URL}/api/v2/runtimes`, {
         signal: AbortSignal.timeout(2000),
       });
-      return res.ok;
+      ok = res.ok;
     } catch {
-      return false;
+      ok = false;
     }
+    if (cacheMs > 0) this.healthCache = { ok, at: Date.now() };
+    return ok;
   }
 }
 
 /**
- * Removes TypeScript syntax with esbuild. This only parses the code; it is never
- * executed here. Piston's own TypeScript runtime compiles for ES5 with no way to
- * change it, which breaks ordinary modern code such as iterating a Map.
+ * Removes TypeScript syntax asynchronously with esbuild (never executes user code).
+ * Piston's own TypeScript runtime compiles for ES5 with no way to change it, which
+ * breaks ordinary modern code such as iterating a Map.
  */
-function stripTypes(code: string): { code: string } | { error: string } {
+export async function stripTypeScript(code: string): Promise<{ code: string } | { error: string }> {
   try {
-    return { code: transformSync(code, { loader: 'ts', format: 'cjs', target: 'node20' }).code };
+    const out = await transform(code, { loader: 'ts', format: 'cjs', target: 'node20' });
+    return { code: out.code };
   } catch (err) {
     const errors = (err as { errors?: Message[] }).errors ?? [];
     const text = errors
       .map((e) => `main.ts:${e.location?.line ?? 0}:${e.location?.column ?? 0}: ${e.text}`)
       .join('\n');
-    return { error: text || String(err) };
+    return { error: truncateUtf8(text || String(err), LIMITS.outputMaxBytes).text };
   }
+}
+
+export function compileErrorResult(message: string): RunResult {
+  return compileError(message);
 }
 
 function compileError(message: string): RunResult {

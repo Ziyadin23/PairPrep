@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ProblemsService } from '../src/problems/problems.service';
+import { RetentionService } from '../src/rooms/retention.service';
 import type { PistonResponse } from '../src/runs/piston';
 import { startFakePiston } from './fake-piston';
 import { resetState, startApp, type TestContext } from './helpers';
@@ -200,6 +201,86 @@ describe('POST /rooms/:id/submissions', () => {
   });
 });
 
+describe('POST /rooms/:id/custom-tests', () => {
+  const runCustom = (roomId: string, token: string, body: object) =>
+    request(ctx.server)
+      .post(`/rooms/${roomId}/custom-tests`)
+      .set('authorization', `Bearer ${token}`)
+      .send(body);
+
+  it('runs custom test cases and returns a signed custom-test attestation', async () => {
+    piston.setHandler((req) => reply(stage(`${String(req.stdin).trim()}!\n`)));
+    const { roomId, guestToken } = await roomWithHost();
+    const res = await runCustom(roomId, guestToken, {
+      language: 'python',
+      code: 'print(input() + "!")',
+      cases: [
+        { input: 'hello', expected: 'hello!' },
+        { input: 'world', expected: 'wrong' },
+      ],
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.passed).toBe(1);
+    expect(res.body.total).toBe(2);
+    expect(res.body.cases).toMatchObject([
+      { index: 0, hidden: false, passed: true, input: 'hello', expected: 'hello!' },
+      { index: 1, hidden: false, passed: false, input: 'world', expected: 'wrong' },
+    ]);
+    const payload = JSON.parse(res.body.signed.payload);
+    expect(payload).toMatchObject({
+      type: 'custom-test',
+      rid: roomId,
+      result: { passed: 1, total: 2 },
+    });
+    expect(payload.codeSha256).toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it('short-circuits remaining custom cases on compile error', async () => {
+    piston.setHandler(() => reply(stage(''), stage('syntax error', 1)));
+    const { roomId, guestToken } = await roomWithHost();
+    const res = await runCustom(roomId, guestToken, {
+      language: 'cpp',
+      code: 'broken',
+      cases: [
+        { input: '1', expected: '1' },
+        { input: '2', expected: '2' },
+      ],
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.cases[0].status).toBe('COMPILE_ERROR');
+    expect(res.body.cases[1].status).toBe('REJECTED');
+    expect(piston.state.requests).toHaveLength(1);
+  });
+
+  it('rejects empty custom test lists', async () => {
+    const { roomId, guestToken } = await roomWithHost();
+    const res = await runCustom(roomId, guestToken, {
+      language: 'python',
+      code: 'print(1)',
+      cases: [],
+    });
+    expect(res.status).toBe(400);
+  });
+});
+
+describe('room retention', () => {
+  it('prunes inactive rooms older than the cutoff while keeping active ones', async () => {
+    const oldRoom = await roomWithHost();
+    const activeRoom = await roomWithHost();
+    const staleDate = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
+    await ctx.prisma.room.update({
+      where: { id: oldRoom.roomId },
+      data: { lastActiveAt: staleDate },
+    });
+
+    const retention = ctx.app.get(RetentionService);
+    const deleted = await retention.prune(30);
+    expect(deleted).toBe(1);
+    expect(await ctx.prisma.room.findUnique({ where: { id: oldRoom.roomId } })).toBeNull();
+    expect(await ctx.prisma.room.findUnique({ where: { id: activeRoom.roomId } })).not.toBeNull();
+  });
+});
+
 describe('host notes', () => {
   it('lets the host save and read private notes', async () => {
     const { roomId, hostToken } = await roomWithHost();
@@ -240,5 +321,21 @@ describe('host notes', () => {
       .get(`/rooms/${one.roomId}/notes`)
       .set('authorization', `Bearer ${two.hostToken}`);
     expect(res.status).toBe(403);
+  });
+
+  it('returns 404 when reading or writing notes for a deleted room', async () => {
+    const { roomId, hostToken } = await roomWithHost();
+    await ctx.prisma.room.delete({ where: { id: roomId } });
+
+    const getRes = await request(ctx.server)
+      .get(`/rooms/${roomId}/notes`)
+      .set('authorization', `Bearer ${hostToken}`);
+    expect(getRes.status).toBe(404);
+
+    const putRes = await request(ctx.server)
+      .put(`/rooms/${roomId}/notes`)
+      .set('authorization', `Bearer ${hostToken}`)
+      .send({ content: 'ghost' });
+    expect(putRes.status).toBe(404);
   });
 });

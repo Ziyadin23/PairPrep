@@ -1,7 +1,7 @@
 import { Global, Inject, Module, OnApplicationShutdown } from '@nestjs/common';
 import { APP_CONFIG, type AppConfig, loadConfig } from '../config';
 import { PrismaService } from './prisma.service';
-import { createRedis, REDIS, type Redis } from './redis';
+import { createFastRedis, REDIS, type Redis } from './redis';
 import { SigningController } from './signing.controller';
 import { SigningService } from './signing.service';
 
@@ -16,7 +16,7 @@ import { SigningService } from './signing.service';
     {
       provide: REDIS,
       inject: [APP_CONFIG],
-      useFactory: (config: AppConfig) => createRedis(config.REDIS_URL),
+      useFactory: (config: AppConfig) => createFastRedis(config.REDIS_URL),
     },
   ],
   exports: [APP_CONFIG, PrismaService, REDIS, SigningService],

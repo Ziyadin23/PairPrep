@@ -2,6 +2,7 @@ import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
 import { InjectRedis, type Redis } from '../common/redis';
 import { PistonClient } from '../runs/piston.client';
+import { RunQueue } from '../runs/run-queue';
 
 @Controller('health')
 export class HealthController {
@@ -9,6 +10,7 @@ export class HealthController {
     private readonly prisma: PrismaService,
     @InjectRedis() private readonly redis: Redis,
     private readonly piston: PistonClient,
+    private readonly queue: RunQueue,
   ) {}
 
   /** Process is up. */
@@ -23,7 +25,7 @@ export class HealthController {
    */
   @Get()
   async ready() {
-    const [db, redis, piston] = await Promise.all([
+    const [db, redis, piston, queue] = await Promise.all([
       this.prisma.$queryRaw`SELECT 1`.then(
         () => 'ok',
         () => 'down',
@@ -33,8 +35,15 @@ export class HealthController {
         () => 'down',
       ),
       this.piston.isHealthy().then((ok) => (ok ? 'ok' : 'down')),
+      this.queue.depth().catch(() => null),
     ]);
-    const body = { status: db === 'ok' && redis === 'ok' ? 'ok' : 'degraded', db, redis, piston };
+    const body = {
+      status: db === 'ok' && redis === 'ok' ? 'ok' : 'degraded',
+      db,
+      redis,
+      piston,
+      ...(queue ? { queue } : {}),
+    };
     if (body.status !== 'ok') throw new ServiceUnavailableException(body);
     return body;
   }

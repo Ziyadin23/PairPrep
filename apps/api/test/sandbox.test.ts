@@ -14,6 +14,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { resetState, startApp, type TestContext } from './helpers';
 
 const enabled = process.env.SANDBOX_TESTS === '1';
+const compiledEnabled = enabled && process.env.SANDBOX_COMPILED === '1';
 
 describe.skipIf(!enabled)('sandbox (real Piston)', () => {
   let ctx: TestContext;
@@ -128,6 +129,20 @@ describe.skipIf(!enabled)('sandbox (real Piston)', () => {
     expect(result.status).toBe('MEMORY_LIMIT');
   });
 
+  it('blocks reading sensitive host files and keeps boxes isolated', async () => {
+    const code = [
+      'for path in ("/etc/shadow", "/root/.bashrc"):',
+      '    try:',
+      '        open(path).read()',
+      '        print("LEAKED", path)',
+      '    except OSError as e:',
+      '        print("blocked:", type(e).__name__)',
+    ].join('\n');
+    const { result } = await runCode('python', code);
+    expect(result.stdout).not.toContain('LEAKED');
+    expect(result.stdout).toContain('blocked:');
+  });
+
   it('reports runtime errors with stderr', async () => {
     const { result } = await runCode('python', 'raise ValueError("boom")');
     expect(result.status).toBe('RUNTIME_ERROR');
@@ -190,5 +205,129 @@ describe.skipIf(!enabled)('sandbox (real Piston)', () => {
       expect(result.cases.filter((c) => !c.passed)).toEqual([]);
       expect(result.passed).toBe(result.total);
     });
+  });
+
+  it('solves previously broken problems (edit-steps and turn-the-grid) in Python', async () => {
+    const cases: Array<{ slug: string; placeholder: string; body: string }> = [
+      {
+        slug: 'edit-steps',
+        placeholder: '    # Write your solution here\n    pass',
+        body: [
+          '    prev = list(range(len(target) + 1))',
+          '    for i, a in enumerate(source, 1):',
+          '        cur = [i]',
+          '        for j, b in enumerate(target, 1):',
+          '            cur.append(min(prev[j - 1] + (a != b), prev[j] + 1, cur[j - 1] + 1))',
+          '        prev = cur',
+          '    return prev[-1]',
+        ].join('\n'),
+      },
+      {
+        slug: 'turn-the-grid',
+        placeholder: '    # Write your solution here\n    pass',
+        body: '    n = len(grid)\n    return [[grid[n - 1 - c][r] for c in range(n)] for r in range(n)]',
+      },
+    ];
+    for (const tc of cases) {
+      const problem = (await request(ctx.server).get(`/problems/${tc.slug}`)).body as ProblemDetail;
+      const code = problem.starterCode.python!.replace(tc.placeholder, tc.body);
+      const room = await request(ctx.server).post('/rooms').send({});
+      const join = await request(ctx.server)
+        .post(`/rooms/${room.body.room.id}/join`)
+        .send({ displayName: 'Tester' });
+      const res = await request(ctx.server)
+        .post(`/rooms/${room.body.room.id}/submissions`)
+        .set('authorization', `Bearer ${join.body.token}`)
+        .send({ language: 'python', code, problemSlug: tc.slug });
+      const result = res.body as SubmissionResult;
+      expect(result.cases.filter((c) => !c.passed)).toEqual([]);
+      expect(result.passed).toBe(result.total);
+    }
+  }, 60_000);
+
+  describe.skipIf(!compiledEnabled)('compiled languages (Java, C++, Go)', () => {
+    it('runs hello world in Java, C++, and Go and reports C++ compile errors', async () => {
+      const javaRes = await runCode(
+        'java',
+        'public class Main { public static void main(String[] a) { System.out.println("hi java"); } }',
+      );
+      expect(javaRes.result).toMatchObject({ status: 'OK', stdout: 'hi java\n' });
+
+      const cppRes = await runCode(
+        'cpp',
+        '#include <iostream>\nint main() { std::cout << "hi cpp\\n"; }',
+      );
+      expect(cppRes.result).toMatchObject({ status: 'OK', stdout: 'hi cpp\n' });
+
+      const goRes = await runCode(
+        'go',
+        'package main\nimport "fmt"\nfunc main() { fmt.Println("hi go") }',
+      );
+      expect(goRes.result).toMatchObject({ status: 'OK', stdout: 'hi go\n' });
+
+      const badCpp = await runCode('cpp', 'int main( { return 0; }');
+      expect(badCpp.result.status).toBe('COMPILE_ERROR');
+    }, 60_000);
+
+    const compiledSolutions = {
+      java: [
+        '        // Write your solution here\n        return new int[0];',
+        `        Map<Integer, Integer> seen = new HashMap<>();
+        for (int i = 0; i < prices.length; i++) {
+            Integer j = seen.get(target - prices[i]);
+            if (j != null) return new int[]{j, i};
+            seen.put(prices[i], i);
+        }
+        return new int[0];`,
+      ],
+      cpp: [
+        '    // Write your solution here\n    return {};',
+        `    unordered_map<int, int> seen;
+    for (int i = 0; i < (int)prices.size(); ++i) {
+        auto it = seen.find(target - prices[i]);
+        if (it != seen.end()) return {it->second, i};
+        seen[prices[i]] = i;
+    }
+    return {};`,
+      ],
+      go: [
+        '\t// Write your solution here\n\treturn []int{}',
+        `\tseen := make(map[int]int)
+\tfor i, x := range prices {
+\t\tif j, ok := seen[target-x]; ok {
+\t\t\treturn []int{j, i}
+\t\t}
+\t\tseen[x] = i
+\t}
+\treturn []int{}`,
+      ],
+    } as const;
+
+    it.each(Object.keys(compiledSolutions) as (keyof typeof compiledSolutions)[])(
+      'typed starter harness solves pair-with-target-sum in %s',
+      async (language) => {
+        const problem = (await request(ctx.server).get('/problems/pair-with-target-sum'))
+          .body as ProblemDetail;
+        const [placeholder, body] = compiledSolutions[language];
+        const code = problem.starterCode[language]!.replace(placeholder, body);
+        expect(code).not.toBe(problem.starterCode[language]);
+
+        const room = await request(ctx.server).post('/rooms').send({});
+        const join = await request(ctx.server)
+          .post(`/rooms/${room.body.room.id}/join`)
+          .send({ displayName: 'Tester' });
+        const started = Date.now();
+        const res = await request(ctx.server)
+          .post(`/rooms/${room.body.room.id}/submissions`)
+          .set('authorization', `Bearer ${join.body.token}`)
+          .send({ language, code, problemSlug: 'pair-with-target-sum' });
+        const elapsedMs = Date.now() - started;
+        console.log(`[sandbox-compiled] pair-with-target-sum (${language}): ${elapsedMs} ms`);
+        const result = res.body as SubmissionResult;
+        expect(result.cases.filter((c) => !c.passed)).toEqual([]);
+        expect(result.passed).toBe(result.total);
+      },
+      90_000,
+    );
   });
 });

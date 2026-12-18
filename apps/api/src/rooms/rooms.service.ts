@@ -69,7 +69,12 @@ export class RoomsService {
     );
     // One session per participant token. The browser reuses its token for
     // reconnects, reloads and extra tabs, so those are not counted again.
-    await this.analytics.increment('sessions');
+    await Promise.all([
+      this.analytics.increment('sessions'),
+      this.prisma.room
+        .update({ where: { id }, data: { lastActiveAt: new Date() } })
+        .catch(() => undefined),
+    ]);
     return { token, participant, expiresAt: new Date(exp * 1000).toISOString() };
   }
 }

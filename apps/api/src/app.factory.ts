@@ -14,9 +14,13 @@ export async function createApp(): Promise<INestApplication> {
   const config = app.get<AppConfig>(APP_CONFIG);
 
   app.useBodyParser('json', { limit: '256kb' });
-  app.set('trust proxy', config.TRUST_PROXY ? 1 : false);
+  app.set('trust proxy', config.TRUST_PROXY === 0 ? false : config.TRUST_PROXY);
   app.disable('x-powered-by');
-  app.enableCors({ origin: config.WEB_ORIGIN.split(',').map((o) => o.trim()) });
+  app.enableCors({
+    origin: config.WEB_ORIGIN.split(',')
+      .map((o) => o.trim().replace(/\/+$/, ''))
+      .filter(Boolean),
+  });
   app.useGlobalFilters(new RateLimitFilter());
   app.enableShutdownHooks();
   return app;
