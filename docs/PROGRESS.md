@@ -14,7 +14,7 @@
   - GitHub Actions: lint, typecheck and tests with Postgres and Redis service containers, plus Playwright.
 
 - **Phase 2 — Collaborative editor:**
-  - `apps/realtime`: WebSocket server on `ws` + `y-protocols` speaking the standard y-websocket protocol; HMAC token check; per-connection message budget; heartbeat; batched append-only update log with compacted snapshots; rooms saved when empty and on shutdown; anonymous session counter.
+  - `apps/realtime`: WebSocket server on `ws` + `y-protocols` speaking the standard y-websocket protocol; HMAC token check; per-connection message budget; heartbeat; batched append-only update log with compacted snapshots; rooms saved when empty and on shutdown.
   - `apps/web`: self-hosted Monaco (core plus syntax highlighting for the six languages) bound with y-monaco; remote cursors with names; participant list; shared language selector; connection badge; IndexedDB copy for offline reloads; automatic rejoin when a token expires.
   - Tests: realtime sync, concurrent edits, offline merge, presence, auth, persistence across restart, compaction, save on leave; Playwright two-context concurrent typing, presence, language sync, offline/reconnect, reload persistence.
 
@@ -61,9 +61,22 @@
   - Running a language whose runtime is not installed yet says so, instead of a generic error.
   - Verified under Podman with fresh volumes: room creation, joining, Python and TypeScript runs through the proxy.
 
+- **Fixes since launch (#8–#15):**
+  - #8–#12: `WRONG_ANSWER` run status (separate from `OK`), reliability and proxy fixes, updated docs and tests.
+  - #13: Server-synchronized clock (`GET /time`) so the shared countdown timer stays aligned across skewed browser clocks.
+  - #14: Ed25519-signed run/test results and host hints (`GET /signing-key`, verified in-browser with `@noble/curves`), server-enforced presence claims from the token, and room storage size cap (`MAX_ROOM_BYTES`).
+  - #15: Monaco `acceptSuggestionOnEnter: 'smart'` so pressing Enter after typing a word inserts a newline instead of accepting an identical word suggestion.
+
+- **Hardening, reliability & UX upgrades (Phases 1–6):**
+  - **Problem bank & CI/CD:** fixed `turn-the-grid` (capped `n ≤ 100` under the 64 KB output limit), `merge-booking-slots`, and cross-language reserved parameter names (`edit-steps`, `count-land-regions`, `task-dependencies`); hardened `ci.yml` (PR-only cancellation, PR image build checks, multi-arch `linux/amd64,linux/arm64` images, strict `DEPLOY_KNOWN_HOSTS`, `sandbox-compiled` job) and `uptime.yml`; cleared DOMPurify, `effect`, and `semver` production advisories.
+  - **Backend, realtime & client reliability:** explicit full-room read-only mode (`4413` close code + `FullRoomView`), O(instances) Redis Hash presence replacing `SCAN`, Postgres advisory locks and superseded snapshot pruning in persistence, Redis relay reconnect re-sync, WS backpressure and token expiry enforcement, in-place token refresh without resetting Monaco, server-time runner busy check, automatic backoff retries for host notes, and `403` stale host-key recovery.
+  - **Security, DoS & ops:** `codeSha256`/`stdinSha256` output attestation binding, IPv6 `/64` rate-limit normalization, rate limits on join/history/notes, opt-in `ROOM_RETENTION_DAYS` pruning service with `Room(lastActiveAt)` index, Caddy CSP headers, `cap_drop: [ALL]` and read-only hardening in Compose, resilient Piston package installer, and per-language `PISTON_LIMIT_OVERRIDES` for Go and Java threads.
+  - **Frontend performance, accessibility & workspace UX:** fixed awareness re-render cascade and replay memory leaks, WCAG AA contrast across light/dark themes (`ThemeToggle`), drag-resizable persisted panes (`SplitHandle`), Monaco editor settings popover, mobile drawers with `Escape`/close buttons and mobile bottom tabs, loopback invite-link warning, copy/download code, unread chat badge, and React error boundaries.
+  - **Typed harnesses & test workflow:** self-contained typed JSON-line starter harnesses for Java 15, C++ (GCC 10.2), and Go 1.16 (all verified against real Piston), bounded parallel test execution (`SUBMISSION_CASE_CONCURRENCY=3`, case 0 serial preflight), interactive per-case diff inspector (`TestResults`), and room-synced custom test cases (`POST /rooms/:id/custom-tests` + `CustomTestsPanel`).
+
 ## Next
 
-- Optional: host it on a server (`docs/DEPLOY.md`). Needs a server address, SSH access and a domain; then set the repository homepage and the `SITE_URL` variable.
+- Optional: host it on a server (`docs/DEPLOY.md`). Needs a server address, SSH access and a domain; then set the repository homepage, set `SITE_URL`, and uncomment the `schedule:` trigger in `.github/workflows/uptime.yml`.
 
 ## Known issues
 
