@@ -134,7 +134,8 @@ describe('persistence', () => {
     await sleep(200);
 
     const snapshots = await prisma.docSnapshot.findMany({ where: { roomId } });
-    expect(snapshots.length).toBeGreaterThanOrEqual(2);
+    // Superseded snapshots are pruned so each room retains only its latest compacted state.
+    expect(snapshots).toHaveLength(1);
     // The log is kept in full for replay.
     expect(await prisma.docUpdate.count({ where: { roomId } })).toBe(8);
 

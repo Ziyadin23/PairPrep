@@ -21,6 +21,8 @@ const envSchema = z.object({
     .int()
     .min(1024)
     .default(16 * 1024 * 1024),
+  /** Maximum simultaneous WebSocket connections allowed in a single room. */
+  MAX_ROOM_CONNECTIONS: z.coerce.number().int().min(1).default(50),
   /** How long an empty room stays in memory, so quick reconnects don't reload it. */
   ROOM_IDLE_MS: z.coerce.number().int().min(0).default(10_000),
   INSTANCE_ID: z.string().default(() => randomBytes(4).toString('hex')),

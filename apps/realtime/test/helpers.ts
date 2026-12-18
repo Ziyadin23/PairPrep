@@ -100,9 +100,12 @@ export function connect(url: string, roomId: string, token = tokenFor(roomId)): 
   };
 }
 
-export async function waitFor(check: () => boolean, timeoutMs = 5000): Promise<void> {
+export async function waitFor(
+  check: () => boolean | Promise<boolean>,
+  timeoutMs = 5000,
+): Promise<void> {
   const start = Date.now();
-  while (!check()) {
+  while (!(await check())) {
     if (Date.now() - start > timeoutMs) throw new Error('Timed out waiting for condition');
     await new Promise((r) => setTimeout(r, 10));
   }

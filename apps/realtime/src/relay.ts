@@ -8,6 +8,8 @@ export interface RelayHandlers {
   onAwareness(update: Uint8Array): void;
   /** Another instance asks for what it is missing; reply with `stateVector` diff. */
   onSyncRequest(stateVector: Uint8Array): void;
+  /** Fired after the relay reconnects so loaded rooms can re-sync missed pub/sub messages. */
+  onReconnect?: () => void;
 }
 
 export interface Relay {

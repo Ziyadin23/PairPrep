@@ -11,6 +11,11 @@ import type * as Y from 'yjs';
 export const MESSAGE_SYNC = 0;
 export const MESSAGE_AWARENESS = 1;
 
+/** Custom WebSocket close codes shared between server and web client. */
+export const CLOSE_UNAUTHORIZED = 4401;
+export const CLOSE_NOT_FOUND = 4404;
+export const CLOSE_ROOM_FULL = 4413;
+
 export function encodeSyncStep1(doc: Y.Doc): Uint8Array {
   const encoder = encoding.createEncoder();
   encoding.writeVarUint(encoder, MESSAGE_SYNC);
@@ -74,10 +79,16 @@ export interface AwarenessEntry {
   state: Record<string, unknown> | null;
 }
 
+/** Maximum awareness entries allowed in one client frame (DoS cap). */
+export const MAX_AWARENESS_ENTRIES = 16;
+
 /** Decodes an awareness update (the y-protocols format). Throws on malformed input. */
 export function decodeAwarenessUpdate(update: Uint8Array): AwarenessEntry[] {
   const decoder = decoding.createDecoder(update);
   const count = decoding.readVarUint(decoder);
+  if (count > MAX_AWARENESS_ENTRIES) {
+    throw new Error(`Too many awareness entries (${count})`);
+  }
   const entries: AwarenessEntry[] = [];
   for (let i = 0; i < count; i++) {
     const clientId = decoding.readVarUint(decoder);
@@ -104,6 +115,11 @@ export function encodeAwarenessEntries(entries: AwarenessEntry[]): Uint8Array {
 
 /** Sync message subtypes (y-protocols/sync). */
 export const SYNC_STEP_1 = 0;
+
+/** True if the message is a sync step 1 request (client asking for missing state). */
+export function isSyncStep1(data: Uint8Array): boolean {
+  return data[0] === MESSAGE_SYNC && data.length > 1 && data[1] === SYNC_STEP_1;
+}
 
 /**
  * True if the message carries document content: sync step 2 or an update.

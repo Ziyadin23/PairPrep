@@ -1,32 +1,44 @@
 import { maxMetric, type PrismaClient } from '@pairprep/db';
-import { REALTIME_CONNECTIONS_KEY_PREFIX as KEY_PREFIX } from '@pairprep/shared';
+import { REALTIME_INSTANCE_TTL_MS, REALTIME_INSTANCES_HASH_KEY } from '@pairprep/shared';
 import type { Redis } from 'ioredis';
 
 const REPORT_EVERY_MS = 10_000;
-const KEY_TTL_SECONDS = 30;
 
-/** Total live connections across all instances (each instance reports its own count). */
+/** Total live connections across all instances stored in a single Redis hash. */
 export async function totalConnections(redis: Redis): Promise<number> {
-  let cursor = '0';
+  const entries = await redis.hgetall(REALTIME_INSTANCES_HASH_KEY);
+  const now = Date.now();
   let total = 0;
-  do {
-    const [next, keys] = await redis.scan(cursor, 'MATCH', `${KEY_PREFIX}*`, 'COUNT', 100);
-    cursor = next;
-    if (keys.length > 0) {
-      const values = await redis.mget(...keys);
-      total += values.reduce((sum, v) => sum + (Number(v) || 0), 0);
+  const stale: string[] = [];
+  for (const [instanceId, raw] of Object.entries(entries)) {
+    try {
+      const parsed = JSON.parse(raw) as { count?: unknown; ts?: unknown };
+      if (
+        typeof parsed.count === 'number' &&
+        typeof parsed.ts === 'number' &&
+        now - parsed.ts <= REALTIME_INSTANCE_TTL_MS
+      ) {
+        total += parsed.count;
+      } else {
+        stale.push(instanceId);
+      }
+    } catch {
+      stale.push(instanceId);
     }
-  } while (cursor !== '0');
+  }
+  if (stale.length > 0) {
+    void redis.hdel(REALTIME_INSTANCES_HASH_KEY, ...stale).catch(() => undefined);
+  }
   return total;
 }
 
 /**
- * Every 10 seconds, publishes this instance's connection count to Redis (with a
- * TTL, so a crashed instance drops out) and records the day's peak of the total.
+ * Every 10 seconds, publishes this instance's connection count to Redis (or uses
+ * local counts when running without Redis) and records the day's peak total.
  * Only counts are stored: no identities.
  */
 export function startPresenceReporter(options: {
-  redis: Redis;
+  redis: Redis | null;
   prisma: PrismaClient;
   instanceId: string;
   connections: () => number;
@@ -35,8 +47,17 @@ export function startPresenceReporter(options: {
   const { redis, prisma, instanceId, connections, log } = options;
   const report = async () => {
     try {
-      await redis.set(`${KEY_PREFIX}${instanceId}`, connections(), 'EX', KEY_TTL_SECONDS);
-      await maxMetric(prisma, 'peak_concurrent', await totalConnections(redis));
+      const local = connections();
+      let total = local;
+      if (redis) {
+        await redis.hset(
+          REALTIME_INSTANCES_HASH_KEY,
+          instanceId,
+          JSON.stringify({ count: local, ts: Date.now() }),
+        );
+        total = await totalConnections(redis);
+      }
+      await maxMetric(prisma, 'peak_concurrent', total);
     } catch (err) {
       log(`presence report failed: ${String(err)}`);
     }
@@ -45,6 +66,8 @@ export function startPresenceReporter(options: {
   const timer = setInterval(() => void report(), REPORT_EVERY_MS);
   return async () => {
     clearInterval(timer);
-    await redis.del(`${KEY_PREFIX}${instanceId}`).catch(() => undefined);
+    if (redis) {
+      await redis.hdel(REALTIME_INSTANCES_HASH_KEY, instanceId).catch(() => undefined);
+    }
   };
 }

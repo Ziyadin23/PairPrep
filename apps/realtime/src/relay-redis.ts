@@ -19,12 +19,40 @@ export class RedisRelay implements Relay {
   private readonly sub: Redis;
   private readonly rooms = new Map<string, RelayHandlers>();
   private readonly instance: Buffer;
+  private readonly log: (message: string) => void;
+  private connectedOnce = false;
 
-  constructor(url: string, instanceId: string) {
+  constructor(url: string, instanceId: string, log: (message: string) => void = console.error) {
     this.instance = Buffer.from(instanceId);
+    this.log = log;
     if (this.instance.length > 255) throw new Error('Instance id too long');
-    this.pub = new Redis(url, { maxRetriesPerRequest: null });
-    this.sub = new Redis(url, { maxRetriesPerRequest: null });
+    const retryStrategy = (times: number) => Math.min(times * 200, 2_000);
+    // Pub drops publishes while disconnected instead of buffering unbounded payloads in RAM.
+    this.pub = new Redis(url, {
+      maxRetriesPerRequest: 1,
+      connectTimeout: 2_000,
+      commandTimeout: 2_000,
+      enableOfflineQueue: false,
+      retryStrategy,
+    });
+    this.sub = new Redis(url, {
+      maxRetriesPerRequest: null,
+      connectTimeout: 2_000,
+      retryStrategy,
+    });
+    this.pub.on('error', (err) => this.log(`relay pub error: ${err.message}`));
+    this.sub.on('error', (err) => this.log(`relay sub error: ${err.message}`));
+    this.sub.on('ready', () => {
+      if (this.connectedOnce) {
+        for (const [roomId, handlers] of this.rooms) {
+          void this.sub
+            .subscribe(channelFor(roomId))
+            .then(() => handlers.onReconnect?.())
+            .catch(() => undefined);
+        }
+      }
+      this.connectedOnce = true;
+    });
     this.sub.on('messageBuffer', (channel: Buffer, message: Buffer) =>
       this.onMessage(channel.toString(), message),
     );
@@ -32,11 +60,18 @@ export class RedisRelay implements Relay {
 
   async join(roomId: string, handlers: RelayHandlers): Promise<void> {
     this.rooms.set(roomId, handlers);
-    await this.sub.subscribe(channelFor(roomId));
+    if (this.sub.status === 'end') return;
+    await Promise.race([
+      this.sub.subscribe(channelFor(roomId)),
+      new Promise<void>((_, reject) =>
+        setTimeout(() => reject(new Error('Redis relay subscribe timed out')), 3_000),
+      ),
+    ]);
   }
 
   async leave(roomId: string): Promise<void> {
     this.rooms.delete(roomId);
+    if (this.sub.status !== 'ready') return;
     await this.sub.unsubscribe(channelFor(roomId)).catch(() => undefined);
   }
 
@@ -53,10 +88,11 @@ export class RedisRelay implements Relay {
   }
 
   async close(): Promise<void> {
-    await Promise.all([this.pub.quit(), this.sub.quit()].map((p) => p.catch(() => undefined)));
+    await Promise.all([this.pub, this.sub].map((c) => c.quit().catch(() => c.disconnect())));
   }
 
   private publish(roomId: string, kind: number, payload: Uint8Array): void {
+    if (this.pub.status !== 'ready') return;
     const header = Buffer.from([kind, this.instance.length]);
     const message = Buffer.concat([header, this.instance, payload]);
     this.pub.publish(channelFor(roomId), message).catch(() => undefined);
@@ -68,6 +104,7 @@ export class RedisRelay implements Relay {
     if (!handlers || message.length < 2) return;
     const kind = message[0]!;
     const idLength = message[1]!;
+    if (2 + idLength > message.length) return;
     const sender = message.subarray(2, 2 + idLength);
     if (sender.equals(this.instance)) return;
     const payload = new Uint8Array(message.subarray(2 + idLength));
@@ -76,7 +113,7 @@ export class RedisRelay implements Relay {
       else if (kind === KIND_AWARENESS) handlers.onAwareness(payload);
       else if (kind === KIND_SYNC_REQUEST) handlers.onSyncRequest(payload);
     } catch (err) {
-      console.error(`relay: bad message for room ${roomId}: ${String(err)}`);
+      this.log(`relay: bad message for room ${roomId}: ${String(err)}`);
     }
   }
 }
