@@ -6,14 +6,14 @@ set -euo pipefail
 cd "$(dirname "$0")"
 compose() { docker compose -f docker-compose.prod.yml "$@"; }
 
-count=$(compose exec -T api node -e \
-  "fetch('http://piston:2000/api/v2/runtimes').then(r => r.json()).then(r => console.log(r.length)).catch(() => console.log(0))")
-if [ "${count:-0}" -ge 5 ]; then
-  echo "==> Piston runtimes present ($count)"
+missing=$(compose exec -T api node -e \
+  "fetch('http://piston:2000/api/v2/runtimes').then(r => r.json()).then(list => { const have = new Set(list.map(r => r.runtime || r.language)); const need = ['node', 'python', 'java', 'gcc', 'go'].filter(l => !have.has(l)); console.log(need.join(' ')); }).catch(() => console.log('all'))")
+if [ -z "$missing" ]; then
+  echo "==> All required Piston runtimes present"
   exit 0
 fi
 
-echo "==> Installing Piston runtimes (temporary network access for Piston)"
+echo "==> Installing missing Piston runtimes ($missing) with temporary network access"
 piston=$(compose ps -q piston)
 # The compose file names the project `pairprep` unless COMPOSE_PROJECT_NAME overrides it.
 network="${COMPOSE_PROJECT_NAME:-pairprep}_default"

@@ -13,8 +13,10 @@ name: pairprep
 
 x-image: &image-defaults
   restart: unless-stopped
-  # The PairPrep images and Piston are built for x86-64 only.
-  platform: linux/amd64
+
+x-hardened: &hardened
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
 
 x-env: &app-env
   DATABASE_URL: postgresql://pairprep:pairprep@postgres:5432/pairprep
@@ -45,26 +47,29 @@ services:
     depends_on: [web, api, realtime]
 
   web:
-    <<: *image-defaults
+    <<: [*image-defaults, *hardened]
     image: ghcr.io/ziyadin23/pairprep-web:${PAIRPREP_VERSION:-latest}
 
   api:
-    <<: [*image-defaults, *with-secret]
+    <<: [*image-defaults, *hardened, *with-secret]
     image: ghcr.io/ziyadin23/pairprep-api:${PAIRPREP_VERSION:-latest}
     environment:
       <<: *app-env
       PISTON_URL: http://piston:2000
       WEB_ORIGIN: http://localhost:${PAIRPREP_PORT:-8080}
-      TRUST_PROXY: '1'
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      ROOM_RETENTION_DAYS: ${ROOM_RETENTION_DAYS:-0}
+      SUBMISSION_CASE_CONCURRENCY: ${SUBMISSION_CASE_CONCURRENCY:-3}
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
 
   realtime:
-    <<: [*image-defaults, *with-secret]
+    <<: [*image-defaults, *hardened, *with-secret]
     image: ghcr.io/ziyadin23/pairprep-realtime:${PAIRPREP_VERSION:-latest}
     environment:
       <<: *app-env
+      MAX_ROOM_BYTES: ${MAX_ROOM_BYTES:-16777216}
     stop_grace_period: 20s
     depends_on:
       migrate: { condition: service_completed_successfully }
@@ -72,7 +77,6 @@ services:
 
   # One-off: applies database migrations, then exits.
   migrate:
-    platform: linux/amd64
     image: ghcr.io/ziyadin23/pairprep-api:${PAIRPREP_VERSION:-latest}
     command:
       [
@@ -95,14 +99,13 @@ services:
     entrypoint:
       - sh
       - -c
-      - '[ -s /secrets/token ] || { head -c 32 /dev/urandom | base64 > /secrets/token.tmp && chmod 644 /secrets/token.tmp && mv /secrets/token.tmp /secrets/token; }'
+      - '[ -s /secrets/token ] || { head -c 32 /dev/urandom | base64 > /secrets/token.tmp && chown 1000:1000 /secrets/token.tmp && chmod 600 /secrets/token.tmp && mv /secrets/token.tmp /secrets/token; }'
     volumes:
       - secrets:/secrets
 
   # One-off: downloads the language runtimes into Piston (skips ones already
   # installed), then exits. Runs keep working for languages already installed.
   piston-setup:
-    platform: linux/amd64
     image: ghcr.io/ziyadin23/pairprep-api:${PAIRPREP_VERSION:-latest}
     command: ['node', '/install-packages.mjs', 'http://piston:2000']
     environment:
@@ -140,8 +143,14 @@ services:
   # strict time, memory and process limits. Privileged so it can create them.
   piston:
     <<: *image-defaults
+    platform: linux/amd64
     image: ghcr.io/engineer-man/piston:latest
     privileged: true
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:2000/api/v2/runtimes >/dev/null || exit 1']
+      interval: 15s
+      timeout: 3s
+      retries: 10
     environment:
       PISTON_RUN_TIMEOUT: '5000'
       PISTON_RUN_CPU_TIME: '5000'
@@ -151,6 +160,8 @@ services:
       PISTON_COMPILE_MEMORY_LIMIT: '536870912'
       PISTON_OUTPUT_MAX_SIZE: '65536'
       PISTON_MAX_PROCESS_COUNT: '64'
+      # Go (`go run` + compiler) and the JVM spawn worker threads proportional to host cores.
+      PISTON_LIMIT_OVERRIDES: '{"go":{"max_process_count":256},"java":{"max_process_count":128}}'
       PISTON_MAX_OPEN_FILES: '256'
       PISTON_MAX_FILE_SIZE: '10000000'
       PISTON_DISABLE_NETWORKING: 'true'

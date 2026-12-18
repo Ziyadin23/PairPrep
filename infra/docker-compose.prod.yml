@@ -9,6 +9,10 @@ x-restart: &restart
     driver: json-file
     options: { max-size: '10m', max-file: '5' }
 
+x-hardened: &hardened
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
 x-db-url: &db-url postgresql://pairprep:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/pairprep
 
 services:
@@ -29,11 +33,11 @@ services:
     depends_on: [web, api, realtime]
 
   web:
-    <<: *restart
+    <<: [*restart, *hardened]
     image: ${IMAGE_REGISTRY:-ghcr.io/ziyadin23}/pairprep-web:${IMAGE_TAG:-latest}
 
   api:
-    <<: *restart
+    <<: [*restart, *hardened]
     image: ${IMAGE_REGISTRY:-ghcr.io/ziyadin23}/pairprep-api:${IMAGE_TAG:-latest}
     environment:
       DATABASE_URL: *db-url
@@ -43,19 +47,22 @@ services:
       PISTON_URL: http://piston:2000
       RUN_CONCURRENCY: ${RUN_CONCURRENCY:-4}
       RUN_QUEUE_MAX: ${RUN_QUEUE_MAX:-50}
-      TRUST_PROXY: '1'
+      SUBMISSION_CASE_CONCURRENCY: ${SUBMISSION_CASE_CONCURRENCY:-3}
+      ROOM_RETENTION_DAYS: ${ROOM_RETENTION_DAYS:-30}
+      TRUST_PROXY: ${TRUST_PROXY:-1}
     networks: [default, sandbox]
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
 
   realtime:
-    <<: *restart
+    <<: [*restart, *hardened]
     image: ${IMAGE_REGISTRY:-ghcr.io/ziyadin23}/pairprep-realtime:${IMAGE_TAG:-latest}
     environment:
       DATABASE_URL: *db-url
       REDIS_URL: redis://redis:6379
       TOKEN_SECRET: ${TOKEN_SECRET}
+      MAX_ROOM_BYTES: ${MAX_ROOM_BYTES:-16777216}
     stop_grace_period: 20s
     depends_on:
       migrate: { condition: service_completed_successfully }
@@ -115,8 +122,14 @@ services:
   # no route to the internet; only the API can reach it.
   piston:
     <<: *restart
+    platform: linux/amd64
     image: ghcr.io/engineer-man/piston:latest
     privileged: true
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:2000/api/v2/runtimes >/dev/null || exit 1']
+      interval: 15s
+      timeout: 3s
+      retries: 10
     environment:
       PISTON_RUN_TIMEOUT: '5000'
       PISTON_RUN_CPU_TIME: '5000'
@@ -126,6 +139,8 @@ services:
       PISTON_COMPILE_MEMORY_LIMIT: '536870912'
       PISTON_OUTPUT_MAX_SIZE: '65536'
       PISTON_MAX_PROCESS_COUNT: '64'
+      # Go (`go run` + compiler) and the JVM spawn worker threads proportional to host cores.
+      PISTON_LIMIT_OVERRIDES: '{"go":{"max_process_count":256},"java":{"max_process_count":128}}'
       PISTON_MAX_OPEN_FILES: '256'
       PISTON_MAX_FILE_SIZE: '10000000'
       PISTON_DISABLE_NETWORKING: 'true'
@@ -144,6 +159,7 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD}
       PGDATABASE: pairprep
       BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
     volumes:
       - ./backup/backup.sh:/backup.sh:ro
       - ./backups:/backups

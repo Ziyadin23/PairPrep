@@ -23,5 +23,5 @@ COPY --from=build --chown=node:node /out .
 COPY --from=build --chown=node:node /migrate ./migrate
 USER node
 EXPOSE 4000
-HEALTHCHECK --interval=15s --timeout=3s CMD wget -qO- http://127.0.0.1:${API_PORT:-4000}/health/live || exit 1
+HEALTHCHECK --interval=15s --timeout=3s --start-period=15s CMD wget -qO- http://127.0.0.1:${API_PORT:-4000}/health || exit 1
 CMD ["node", "dist/main.js"]

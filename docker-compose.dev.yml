@@ -11,7 +11,7 @@ services:
       POSTGRES_PASSWORD: pairprep
       POSTGRES_DB: pairprep
     ports:
-      - '5432:5432'
+      - '127.0.0.1:${POSTGRES_PORT:-5432}:5432'
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro,z
@@ -25,7 +25,7 @@ services:
     image: docker.io/library/redis:7-alpine
     command: ['redis-server', '--appendonly', 'yes']
     ports:
-      - '6379:6379'
+      - '127.0.0.1:${REDIS_PORT:-6379}:6379'
     volumes:
       - redis-data:/data
     healthcheck:
@@ -47,12 +47,14 @@ services:
       PISTON_COMPILE_MEMORY_LIMIT: '536870912'
       PISTON_OUTPUT_MAX_SIZE: '65536'
       PISTON_MAX_PROCESS_COUNT: '64'
+      # Go (`go run` + compiler) and the JVM spawn worker threads proportional to host cores.
+      PISTON_LIMIT_OVERRIDES: '{"go":{"max_process_count":256},"java":{"max_process_count":128}}'
       PISTON_MAX_OPEN_FILES: '256'
       PISTON_MAX_FILE_SIZE: '10000000'
       PISTON_DISABLE_NETWORKING: 'true'
       PISTON_MAX_CONCURRENT_JOBS: '8'
     ports:
-      - '2000:2000'
+      - '127.0.0.1:${PISTON_PORT:-2000}:2000'
     volumes:
       - piston-packages:/piston/packages
 

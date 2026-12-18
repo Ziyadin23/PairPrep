@@ -1,11 +1,16 @@
 name: Uptime
 
-# Checks the live site every 15 minutes and keeps a single "Site is down" issue
-# open while it fails. Set the repository variable SITE_URL to enable it.
+# Checks the live site and keeps a single "Site is down" issue open while it
+# fails. Set the repository variable SITE_URL and uncomment `schedule:` below
+# once PairPrep is hosted on a server (see docs/DEPLOY.md step 5).
 on:
-  schedule:
-    - cron: '*/15 * * * *'
+  # schedule:
+  #   - cron: '*/15 * * * *'
   workflow_dispatch:
+
+concurrency:
+  group: uptime-check
+  cancel-in-progress: false
 
 permissions:
   issues: write
@@ -18,11 +23,20 @@ jobs:
       - name: Check health endpoints
         id: health
         run: |
+          base="${{ vars.SITE_URL }}"
+          base="${base%/}"
           ok=true
           for path in / /api/health /ws/health; do
-            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "${{ vars.SITE_URL }}$path" || echo 000)
+            body=$(curl -sS -L --max-time 15 -w '\n%{http_code}' "$base$path" || printf '\n000')
+            code=$(printf '%s' "$body" | tail -n1)
+            payload=$(printf '%s' "$body" | sed '$d')
             echo "$path -> $code"
-            [ "$code" = "200" ] || ok=false
+            if [ "$code" != "200" ]; then
+              ok=false
+            elif [ "$path" = "/api/health" ] && ! printf '%s' "$payload" | grep -q '"status":"ok"'; then
+              echo "/api/health reported degraded body: $payload"
+              ok=false
+            fi
           done
           echo "ok=$ok" >> "$GITHUB_OUTPUT"
       - name: Open or update the outage issue
@@ -37,7 +51,7 @@ jobs:
             gh issue create --title "Site is down" --label outage \
               --body "Health check failed at $(date -u +%FT%TZ) for ${{ vars.SITE_URL }}."
           else
-            gh issue comment "$number" --body "Still failing at $(date -u +%FT%TZ)."
+            echo "Outage issue #$number is already open; skipping duplicate comment."
           fi
       - name: Close the outage issue when healthy again
         if: steps.health.outputs.ok == 'true'
