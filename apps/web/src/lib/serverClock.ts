@@ -22,7 +22,9 @@ export function estimateOffset(samples: ClockSample[]): number {
 }
 
 let offsetMs = 0;
+let synced = false;
 let syncing: Promise<void> | null = null;
+let onlineBound = false;
 
 /**
  * The current time by the server's clock. Times shared between browsers (such
@@ -33,8 +35,15 @@ export function serverNow(): number {
   return Date.now() + offsetMs;
 }
 
-/** Measures the clock offset once per page load (a few round trips). Failures keep the local clock. */
+/** Measures the clock offset once per page load (retries after failure or reconnect). */
 export function syncServerClock(sampleCount = 3): Promise<void> {
+  if (!onlineBound && typeof window !== 'undefined') {
+    onlineBound = true;
+    window.addEventListener('online', () => {
+      if (!synced) void syncServerClock(sampleCount);
+    });
+  }
+  if (synced) return Promise.resolve();
   syncing ??= (async () => {
     const samples: ClockSample[] = [];
     for (let i = 0; i < sampleCount; i++) {
@@ -49,7 +58,13 @@ export function syncServerClock(sampleCount = 3): Promise<void> {
         // Keep whatever samples we have.
       }
     }
-    if (samples.length > 0) offsetMs = estimateOffset(samples);
+    if (samples.length > 0) {
+      offsetMs = estimateOffset(samples);
+      synced = true;
+    } else {
+      // Allow the next caller or reconnect event to try again.
+      syncing = null;
+    }
   })();
   return syncing;
 }

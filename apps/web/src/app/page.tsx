@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { CreateRoomForm } from '@/components/landing/CreateRoomForm';
 import { CursorDemo } from '@/components/landing/CursorDemo';
 import { JoinByLink } from '@/components/landing/JoinByLink';
+import { ThemeToggle } from '@/components/ThemeToggle';
 
 const STEPS = [
   { title: 'Create a room', body: 'No account. Pick a name and you are the host.' },
@@ -15,10 +16,11 @@ export default function HomePage() {
     <div className="mx-auto flex min-h-dvh max-w-6xl flex-col px-5 sm:px-8">
       <header className="flex items-center justify-between py-6">
         <span className="text-lg font-bold tracking-tight">PairPrep</span>
-        <nav>
+        <nav className="flex items-center gap-4">
           <Link href="/stats" className="text-sm font-medium text-ink-soft hover:text-ink">
             Usage stats
           </Link>
+          <ThemeToggle />
         </nav>
       </header>
 

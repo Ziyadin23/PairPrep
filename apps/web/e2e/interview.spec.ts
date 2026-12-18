@@ -65,8 +65,79 @@ test('a wrong answer shows which example failed', async ({ browser }) => {
   await expect(host.page.getByTestId('tests-summary')).not.toHaveText(/^(\d+) of \1 /, {
     timeout: 60_000,
   });
+  await expect(host.page.getByTestId('case-detail')).toBeVisible();
   await expect(host.page.getByText('Example 2 input')).toBeVisible();
+  await expect(host.page.getByTestId('case-diff')).toBeVisible();
+
+  // Clicking another case pill updates the detail view.
+  await host.page.getByTestId('test-case').first().locator('button').click();
+  await expect(host.page.getByText('Example 1 input')).toBeVisible();
   await host.context.close();
+});
+
+test('loading an example into stdin and running shared custom tests', async ({ browser }) => {
+  const host = await createRoom(browser, 'Ada');
+  const guest = await joinRoom(browser, host.url, 'Grace');
+
+  await host.page.getByTestId('problem-select').selectOption('bracket-balance');
+  await host.page.getByTestId('load-stdin-0').click();
+  await expect(host.page.getByTestId('stdin')).toHaveValue('"([]{})"');
+
+  await host.page.getByTestId('language-select').selectOption('python');
+  await host.page.evaluate(() => {
+    const text = window.__pairprep!.doc.getText('code');
+    text.delete(0, text.length);
+    text.insert(0, 'print(int(input()) * 2)\n');
+  });
+
+  await host.page.getByTestId('custom-tests-tab').click();
+  await host.page.getByTestId('add-custom-test').click();
+  await host.page.getByTestId('custom-test-input-0').fill('21');
+  await host.page.getByTestId('custom-test-expected-0').fill('42');
+
+  // The custom test case syncs to the guest too.
+  await guest.page.getByTestId('custom-tests-tab').click();
+  await expect(guest.page.getByTestId('custom-test-input-0')).toHaveValue('21');
+
+  await host.page.getByTestId('run-custom-tests').click();
+  for (const page of [host.page, guest.page]) {
+    await expect(page.getByTestId('tests-summary')).toHaveText('1 of 1 custom tests passed', {
+      timeout: 30_000,
+    });
+  }
+
+  await host.context.close();
+  await guest.context.close();
+});
+
+test('mobile viewport drawers close on button or Escape and expose stdin tab', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ viewport: { width: 375, height: 812 } });
+  const page = await context.newPage();
+  await page.goto('/');
+  await page.getByLabel('Your name').fill('Ada');
+  await page.getByRole('button', { name: 'Create room' }).click();
+  await expect(page).toHaveURL(/\/r\/[A-Za-z0-9_-]{22}$/);
+  await expect(page.getByTestId('connection-status')).toHaveAttribute('data-status', 'connected');
+
+  // Open Problem drawer and close via the close button.
+  await page.getByRole('button', { name: 'Problem' }).click();
+  await expect(page.getByTestId('problem-panel')).toBeVisible();
+  await page.getByTestId('close-problem-panel').click();
+  await expect(page.getByTestId('problem-panel')).toHaveCount(0);
+
+  // Re-open Problem drawer and close via Escape.
+  await page.getByRole('button', { name: 'Problem' }).click();
+  await expect(page.getByTestId('problem-panel')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('problem-panel')).toHaveCount(0);
+
+  // Mobile bottom tab bar reveals stdin.
+  await page.getByTestId('mobile-stdin-tab').click();
+  await expect(page.getByTestId('stdin')).toBeVisible();
+
+  await context.close();
 });
 
 test('chat messages reach everyone in the room', async ({ browser }) => {

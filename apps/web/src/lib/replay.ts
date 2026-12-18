@@ -66,6 +66,10 @@ export class ReplayTimeline {
     };
   }
 
+  destroy(): void {
+    this.doc.destroy();
+  }
+
   private rebuild(target: number): void {
     this.doc.destroy();
     this.doc = new Y.Doc();

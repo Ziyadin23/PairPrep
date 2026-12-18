@@ -1,38 +1,96 @@
 'use client';
 
 import type { JoinRoomResponse } from '@pairprep/shared';
-import { useEffect, useState } from 'react';
-import { type CollabSession, createCollabSession } from './collab';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { type CollabSession, createCollabSession, type RoomCloseReason } from './collab';
 
-/** Opens the room's shared document for the lifetime of the component. */
+export interface CollabHandle {
+  collab: CollabSession | null;
+  closeReason: RoomCloseReason | null;
+  retry: () => void;
+}
+
+/**
+ * Opens the room's shared document once per `roomId`. Token refreshes and
+ * display-name updates reconnect the WebSocket in place without destroying the
+ * Y.Doc, IndexedDB cache, or Monaco instance.
+ */
 export function useCollab(
   roomId: string,
   session: JoinRoomResponse,
   onUnauthorized: () => void,
-): CollabSession | null {
+): CollabHandle {
   const [collab, setCollab] = useState<CollabSession | null>(null);
-  const { token, participant } = session;
+  const [closeReason, setCloseReason] = useState<RoomCloseReason | null>(null);
+
+  const onUnauthorizedRef = useRef(onUnauthorized);
+  useEffect(() => {
+    onUnauthorizedRef.current = onUnauthorized;
+  }, [onUnauthorized]);
+
+  const initialSessionRef = useRef(session);
+  const currentRef = useRef<CollabSession | null>(null);
+  const lastAppliedRef = useRef<{ token: string; key: string } | null>(null);
 
   useEffect(() => {
+    const initial = initialSessionRef.current;
+    const user = {
+      id: initial.participant.id,
+      name: initial.participant.name,
+      color: initial.participant.color,
+      role: initial.participant.role,
+    };
+    setCloseReason(null);
     const c = createCollabSession({
       roomId,
-      token,
-      user: {
-        id: participant.id,
-        name: participant.name,
-        color: participant.color,
-        role: participant.role,
-      },
-      onUnauthorized,
+      token: initial.token,
+      user,
+      onUnauthorized: () => onUnauthorizedRef.current(),
+      onCloseReason: (reason) => setCloseReason(reason),
     });
+    const onStatus = ({ status }: { status: string }) => {
+      if (status === 'connected') {
+        setCloseReason((prev) => (prev === 'full' ? prev : null));
+      }
+    };
+    c.provider.on('status', onStatus);
+    currentRef.current = c;
+    lastAppliedRef.current = {
+      token: initial.token,
+      key: `${user.id}:${user.name}:${user.color}:${user.role}`,
+    };
     setCollab(c);
     return () => {
+      c.provider.off('status', onStatus);
+      currentRef.current = null;
+      lastAppliedRef.current = null;
       c.destroy();
       setCollab(null);
     };
-    // onUnauthorized is intentionally not a dependency: reconnecting on every render would be wrong.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roomId, token, participant.id, participant.name, participant.color, participant.role]);
+  }, [roomId]);
 
-  return collab;
+  // Apply subsequent token refreshes or profile changes in place.
+  const { token, participant } = session;
+  useEffect(() => {
+    initialSessionRef.current = session;
+    const c = currentRef.current;
+    if (!c) return;
+    const key = `${participant.id}:${participant.name}:${participant.color}:${participant.role}`;
+    const last = lastAppliedRef.current;
+    if (last && last.token === token && last.key === key) return;
+    lastAppliedRef.current = { token, key };
+    c.updateSession(token, {
+      id: participant.id,
+      name: participant.name,
+      color: participant.color,
+      role: participant.role,
+    });
+  }, [session, token, participant.id, participant.name, participant.color, participant.role]);
+
+  const retry = useCallback(() => {
+    setCloseReason(null);
+    currentRef.current?.reconnect();
+  }, []);
+
+  return { collab, closeReason, retry };
 }

@@ -1,24 +1,19 @@
 'use client';
 
 import type { JoinRoomResponse, SharedOutput, SignedPayload } from '@pairprep/shared';
-import { useCallback } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type * as Y from 'yjs';
 import { ApiError } from './api';
+import { isRunBusy, runBusyRemainingMs, type RunningState } from './runState';
+import { serverNow, syncServerClock } from './serverClock';
 import { useYMapValue } from './yhooks';
 
-/** A run in progress, shared so that everyone sees the Run button is busy. */
-export interface RunningState {
-  by: string;
-  at: number;
-  kind: 'run' | 'test';
-}
-
-/** A run that has not finished after this long is treated as abandoned (for example, a closed tab). */
-const STALE_RUN_MS = 120_000;
+export type { RunningState };
 
 /**
- * Runs code and publishes the result to the room's shared `output` map, so the
- * output panel shows the same thing for everyone.
+ * Runs code and publishes verified results to the room's shared `output` map,
+ * while keeping client-local errors (offline, rate limit, size limit, auth) local
+ * so they don't wipe out the room's last valid output.
  */
 export function useRunner(options: {
   output: Y.Map<unknown>;
@@ -26,33 +21,66 @@ export function useRunner(options: {
   onUnauthorized: () => void;
 }) {
   const { output, session, onUnauthorized } = options;
+  const onUnauthorizedRef = useRef(onUnauthorized);
+  useEffect(() => {
+    onUnauthorizedRef.current = onUnauthorized;
+  }, [onUnauthorized]);
+
   const running = useYMapValue<RunningState>(output, 'running');
   const latest = useYMapValue<SharedOutput>(output, 'latest');
-  const busy = !!running && Date.now() - running.at < STALE_RUN_MS;
+  const [localError, setLocalError] = useState<string | null>(null);
+  const [, setTick] = useState(0);
+
+  useEffect(() => {
+    void syncServerClock().then(() => setTick((t) => t + 1));
+  }, []);
+
+  const now = serverNow();
+  const remaining = runBusyRemainingMs(running, now);
+  const busy = isRunBusy(running, now);
+
+  // Re-check automatically when an abandoned run's staleness window expires.
+  useEffect(() => {
+    if (remaining <= 0) return;
+    const timer = window.setTimeout(() => setTick((t) => t + 1), remaining + 25);
+    return () => window.clearTimeout(timer);
+  }, [running?.at, remaining]);
 
   const execute = useCallback(
     async (kind: 'run' | 'test', call: () => Promise<{ signed: SignedPayload }>) => {
       const by = session.participant.name;
-      output.set('running', { by, at: Date.now(), kind } satisfies RunningState);
-      let next: SharedOutput;
+      setLocalError(null);
+      if (output.doc) {
+        output.set('running', { by, at: serverNow(), kind } satisfies RunningState);
+      }
       try {
         // Only the API's signed copy goes into the room: browsers show a
         // result only if its signature checks out.
         const { signed } = await call();
-        next = { kind: 'result', signed };
+        const next: SharedOutput = { kind: 'result', signed };
+        output.doc?.transact(() => {
+          output.set('latest', next);
+          output.delete('running');
+        });
       } catch (err) {
-        if (err instanceof ApiError && err.status === 401) onUnauthorized();
-        next = { kind: 'error', by, at: Date.now(), message: describeError(err) };
+        if (err instanceof ApiError && err.status === 401) onUnauthorizedRef.current();
+        const message = describeError(err);
+        // Keep client-local errors local instead of clobbering the room's shared output.
+        setLocalError(message);
+        if (output.doc) {
+          output.delete('running');
+        }
       }
-      output.doc!.transact(() => {
-        output.set('latest', next);
-        output.delete('running');
-      });
     },
-    [output, session.participant.name, onUnauthorized],
+    [output, session.participant.name],
   );
 
-  return { busy, running, latest, execute };
+  const clearOutput = useCallback(() => {
+    setLocalError(null);
+    if (output.doc) output.delete('latest');
+  }, [output]);
+
+  return { busy, running, latest, localError, clearOutput, execute };
 }
 
 function describeError(err: unknown): string {

@@ -15,30 +15,40 @@ type Editor = ReturnType<Monaco['editor']['create']>;
 export function ReplayEditor({ text, language }: { text: string; language: string | undefined }) {
   const container = useRef<HTMLDivElement>(null);
   const [instance, setInstance] = useState<{ monaco: Monaco; editor: Editor } | null>(null);
+  const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
     let disposed = false;
     let editor: Editor | undefined;
-    void import('../editor/monaco').then(({ monaco }) => {
-      if (disposed || !container.current) return;
-      const fontFamily =
-        getComputedStyle(document.documentElement).getPropertyValue('--font-red-hat-mono').trim() ||
-        'monospace';
-      editor = monaco.editor.create(container.current, {
-        value: '',
-        theme: 'pairprep-ink',
-        readOnly: true,
-        automaticLayout: true,
-        fontFamily,
-        fontSize: 14,
-        lineHeight: 22,
-        minimap: { enabled: false },
-        scrollBeyondLastLine: false,
-        padding: { top: 14, bottom: 14 },
-        ariaLabel: 'Replayed code',
-      });
-      setInstance({ monaco, editor });
-    });
+    void import('../editor/monaco').then(
+      ({ monaco }) => {
+        if (disposed || !container.current) return;
+        const fontFamily =
+          getComputedStyle(document.documentElement)
+            .getPropertyValue('--font-red-hat-mono')
+            .trim() || 'monospace';
+        editor = monaco.editor.create(container.current, {
+          value: '',
+          theme: 'pairprep-ink',
+          readOnly: true,
+          automaticLayout: true,
+          fontFamily,
+          fontSize: 14,
+          lineHeight: 22,
+          minimap: { enabled: false },
+          scrollBeyondLastLine: false,
+          padding: { top: 14, bottom: 14 },
+          ariaLabel: 'Replayed code',
+        });
+        void document.fonts?.ready.then(() => {
+          if (!disposed) monaco.editor.remeasureFonts();
+        });
+        setInstance({ monaco, editor });
+      },
+      () => {
+        if (!disposed) setLoadError(true);
+      },
+    );
     return () => {
       disposed = true;
       editor?.dispose();
@@ -68,13 +78,22 @@ export function ReplayEditor({ text, language }: { text: string; language: strin
     if (!instance || !model) return;
     instance.monaco.editor.setModelLanguage(
       model,
-      getLanguage(language ?? '')?.monaco ?? 'javascript',
+      getLanguage(language ?? '')?.monaco ?? 'plaintext',
     );
   }, [instance, language]);
 
   return (
     <div className="relative h-full min-h-0 w-full" data-testid="replay-editor">
-      <div ref={container} className="absolute inset-0" />
+      {loadError ? (
+        <div
+          role="alert"
+          className="flex h-full items-center justify-center p-4 text-sm text-slate-300"
+        >
+          Could not load the replay editor. Reload to try again.
+        </div>
+      ) : (
+        <div ref={container} className="absolute inset-0" />
+      )}
     </div>
   );
 }

@@ -7,9 +7,9 @@ export function freshTimer(durationMs = DEFAULT_DURATION_MS): TimerState {
 }
 
 export function remainingMs(timer: TimerState, now: number): number {
-  return timer.startedAt === null
-    ? timer.remainingMs
-    : Math.max(0, timer.remainingMs - (now - timer.startedAt));
+  if (timer.startedAt === null) return Math.max(0, timer.remainingMs);
+  const elapsed = Math.max(0, now - timer.startedAt);
+  return Math.max(0, timer.remainingMs - elapsed);
 }
 
 export function start(timer: TimerState, now: number): TimerState {

@@ -42,10 +42,16 @@ export function CreateRoomForm() {
           id="display-name"
           label="Your name"
           placeholder="Ada"
+          required
           autoComplete="nickname"
           maxLength={LIMITS.displayNameMax}
           value={name}
-          onChange={(e) => setName(e.target.value)}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? 'create-room-error' : undefined}
+          onChange={(e) => {
+            setName(e.target.value);
+            if (error) setError('');
+          }}
         />
         <TextField
           id="room-name"
@@ -56,7 +62,7 @@ export function CreateRoomForm() {
           onChange={(e) => setRoomName(e.target.value)}
         />
       </div>
-      <ErrorText>{error}</ErrorText>
+      <ErrorText id="create-room-error">{error}</ErrorText>
       <div>
         <Button type="submit" disabled={busy} className="h-11 px-6 text-[15px]">
           {busy ? 'Creating room…' : 'Create room'}

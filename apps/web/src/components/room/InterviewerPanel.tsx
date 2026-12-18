@@ -10,6 +10,7 @@ import {
 import { useState } from 'react';
 import type * as Y from 'yjs';
 import type { HostNotes } from '@/lib/useHostNotes';
+import { Markdown } from '../Markdown';
 import { Button } from '../ui';
 
 /** Host-only tools: private notes (stored by the API) and hints to reveal to the room. */
@@ -26,7 +27,7 @@ export function InterviewerPanel({
   /** Hints already revealed, with valid signatures. */
   revealed: HintAttestation[];
 }) {
-  const { content: notes, state: save } = hostNotes;
+  const { content: notes, state: save, loadError } = hostNotes;
   const [clipped, setClipped] = useState(false);
 
   function onNotesChange(next: string) {
@@ -47,24 +48,56 @@ export function InterviewerPanel({
       <p className="text-ink-soft">Only you can see this panel.</p>
 
       <section className="flex flex-col gap-2">
-        <div className="flex items-baseline justify-between">
+        <div className="flex items-baseline justify-between gap-2">
           <label htmlFor="host-notes" className="font-semibold">
             Private notes
           </label>
-          <span className="text-xs text-ink-faint" aria-live="polite" data-testid="notes-status">
-            {save === 'saving'
-              ? 'Saving…'
-              : save === 'saved'
-                ? 'Saved'
-                : save === 'error'
-                  ? 'Not saved'
-                  : ''}
+          <span
+            className="flex items-center gap-2 text-xs text-ink-faint"
+            aria-live="polite"
+            data-testid="notes-status"
+          >
+            {loadError ? (
+              <>
+                <span className="text-marker-red">Could not load</span>
+                <button
+                  type="button"
+                  onClick={hostNotes.retryLoad}
+                  className="font-medium text-marker-blue underline"
+                >
+                  Retry
+                </button>
+              </>
+            ) : save === 'saving' ? (
+              'Saving…'
+            ) : save === 'saved' ? (
+              'Saved'
+            ) : save === 'retrying' ? (
+              'Not saved, retrying…'
+            ) : save === 'error' ? (
+              <>
+                <span className="text-marker-red">Not saved</span>
+                <button
+                  type="button"
+                  onClick={hostNotes.retrySave}
+                  className="font-medium text-marker-blue underline"
+                >
+                  Retry
+                </button>
+              </>
+            ) : (
+              ''
+            )}
           </span>
         </div>
         <textarea
           id="host-notes"
-          className="min-h-40 resize-y rounded-md border border-board-edge bg-white p-2 leading-relaxed focus:border-marker-blue focus:outline-none"
-          placeholder="How is the candidate approaching the problem? Communication, edge cases, complexity…"
+          className="min-h-40 resize-y rounded-md border border-board-edge bg-surface p-2 leading-relaxed focus:border-marker-blue"
+          placeholder={
+            loadError
+              ? 'Notes could not be loaded. Click Retry above before editing.'
+              : 'How is the candidate approaching the problem? Communication, edge cases, complexity…'
+          }
           value={notes ?? ''}
           disabled={notes === null}
           onChange={(e) => onNotesChange(e.target.value)}
@@ -78,16 +111,16 @@ export function InterviewerPanel({
       </section>
 
       <section className="flex flex-col gap-2">
-        <h3 className="font-semibold">Hints</h3>
+        <h2 className="font-semibold">Hints</h2>
         {!problem ? (
           <p className="text-ink-soft">Pick a problem to see its hints.</p>
         ) : (
           problem.hints?.map((hint, index) => (
             <div
               key={index}
-              className="flex flex-col gap-2 rounded-lg border border-board-edge bg-white p-2.5"
+              className="flex flex-col gap-2 rounded-lg border border-board-edge bg-surface p-2.5"
             >
-              <p>{hint}</p>
+              <Markdown text={hint} />
               <Button
                 variant="secondary"
                 className="h-8 self-start text-xs"
