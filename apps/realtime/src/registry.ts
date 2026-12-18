@@ -1,4 +1,5 @@
-import type { DocStore } from './persistence.js';
+import { type DocStore, RoomNotFoundError } from './persistence.js';
+import { CLOSE_NOT_FOUND } from './protocol.js';
 import type { Relay } from './relay.js';
 import { Room } from './room.js';
 
@@ -6,6 +7,7 @@ export interface RegistryOptions {
   flushIntervalMs: number;
   compactThreshold: number;
   maxRoomBytes: number;
+  maxRoomConnections?: number;
   roomIdleMs: number;
   log: (message: string) => void;
 }
@@ -39,6 +41,7 @@ export class RoomRegistry {
         flushIntervalMs: this.options.flushIntervalMs,
         compactThreshold: this.options.compactThreshold,
         maxRoomBytes: this.options.maxRoomBytes,
+        maxConnections: this.options.maxRoomConnections,
         onEmpty: (r) => this.scheduleUnload(r),
         log: this.options.log,
       },
@@ -48,7 +51,9 @@ export class RoomRegistry {
     room.ready.catch((err) => {
       this.options.log(`room ${roomId}: failed to load: ${String(err)}`);
       if (this.rooms.get(roomId) === room) this.rooms.delete(roomId);
-      void room.destroy().catch(() => undefined);
+      const code = err instanceof RoomNotFoundError ? CLOSE_NOT_FOUND : 1011;
+      const reason = err instanceof RoomNotFoundError ? 'Unknown room' : 'Room unavailable';
+      void room.destroy(code, reason).catch(() => undefined);
     });
     return room;
   }

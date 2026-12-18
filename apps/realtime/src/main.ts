@@ -19,21 +19,27 @@ async function main(): Promise<void> {
 
   // With Redis, instances relay updates to each other; without it, run a single instance.
   const relay: Relay = config.REDIS_URL
-    ? new RedisRelay(config.REDIS_URL, config.INSTANCE_ID)
+    ? new RedisRelay(config.REDIS_URL, config.INSTANCE_ID, log)
     : noopRelay;
   const server = await startRealtimeServer({ config, prisma, relay, log });
   log(`listening on :${server.port}${config.REDIS_URL ? ' (Redis relay on)' : ''}`);
 
-  const redis = config.REDIS_URL ? new Redis(config.REDIS_URL) : null;
-  const stopPresence = redis
-    ? startPresenceReporter({
-        redis,
-        prisma,
-        instanceId: config.INSTANCE_ID,
-        connections: () => server.registry.stats().connections,
-        log,
+  const redis = config.REDIS_URL
+    ? new Redis(config.REDIS_URL, {
+        maxRetriesPerRequest: 1,
+        connectTimeout: 2_000,
+        commandTimeout: 2_000,
+        retryStrategy: (times) => Math.min(times * 200, 2_000),
       })
-    : async () => undefined;
+    : null;
+  redis?.on('error', (err) => log(`presence redis error: ${err.message}`));
+  const stopPresence = startPresenceReporter({
+    redis,
+    prisma,
+    instanceId: config.INSTANCE_ID,
+    connections: () => server.registry.stats().connections,
+    log,
+  });
 
   let stopping = false;
   const stop = async (signal: string) => {

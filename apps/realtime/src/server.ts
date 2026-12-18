@@ -5,12 +5,11 @@ import { verifyToken } from '@pairprep/shared/server';
 import { type WebSocket, WebSocketServer } from 'ws';
 import type { RealtimeConfig } from './config.js';
 import { DocStore } from './persistence.js';
+import { CLOSE_NOT_FOUND, CLOSE_ROOM_FULL, CLOSE_UNAUTHORIZED } from './protocol.js';
 import { RoomRegistry } from './registry.js';
 import { noopRelay, type Relay } from './relay.js';
 
-/** Close codes the web client understands. */
-export const CLOSE_UNAUTHORIZED = 4401;
-export const CLOSE_NOT_FOUND = 4404;
+export { CLOSE_NOT_FOUND, CLOSE_ROOM_FULL, CLOSE_UNAUTHORIZED };
 
 const HEARTBEAT_MS = 30_000;
 const MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
@@ -31,7 +30,7 @@ export interface StartOptions {
     | 'ROOM_IDLE_MS'
     | 'INSTANCE_ID'
   > &
-    Partial<Pick<RealtimeConfig, 'MAX_ROOM_BYTES'>>;
+    Partial<Pick<RealtimeConfig, 'MAX_ROOM_BYTES' | 'MAX_ROOM_CONNECTIONS'>>;
   prisma: PrismaClient;
   relay?: Relay;
   log?: (message: string) => void;
@@ -49,9 +48,12 @@ export async function startRealtimeServer(options: StartOptions): Promise<Realti
     flushIntervalMs: config.FLUSH_INTERVAL_MS,
     compactThreshold: config.COMPACT_THRESHOLD,
     maxRoomBytes: config.MAX_ROOM_BYTES ?? 16 * 1024 * 1024,
+    maxRoomConnections: config.MAX_ROOM_CONNECTIONS ?? 50,
     roomIdleMs: config.ROOM_IDLE_MS,
     log,
   });
+
+  let closing = false;
 
   const server = http.createServer((req, res) => {
     // Also answers /ws/health, so the health check works through the proxy.
@@ -83,10 +85,18 @@ export async function startRealtimeServer(options: StartOptions): Promise<Realti
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
   server.on('upgrade', (req, socket, head) => {
+    if (closing) {
+      socket.destroy();
+      return;
+    }
     wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, req));
   });
 
   function onConnection(ws: WebSocket, req: http.IncomingMessage): void {
+    if (closing) {
+      ws.close(1001, 'Server shutting down');
+      return;
+    }
     const url = new URL(req.url ?? '/', 'http://localhost');
     const roomId = url.pathname.split('/').filter(Boolean).pop() ?? '';
     if (!isRoomId(roomId)) {
@@ -113,12 +123,16 @@ export async function startRealtimeServer(options: StartOptions): Promise<Realti
     port,
     registry,
     async close() {
+      closing = true;
       clearInterval(heartbeat);
+      // Stop accepting new HTTP/WS connections before draining rooms.
+      const serverClosed = new Promise<void>((resolve) => server.close(() => resolve()));
+      server.closeIdleConnections();
       await registry.closeAll();
       for (const client of wss.clients) client.terminate();
       await new Promise<void>((resolve) => wss.close(() => resolve()));
-      await new Promise<void>((resolve) => server.close(() => resolve()));
       server.closeAllConnections();
+      await serverClosed;
     },
   };
 }
