@@ -1,10 +1,10 @@
 import type { ProblemDefinition } from '../types';
 import { rng } from './random';
 
-function reference(n: number, requires: number[][]): boolean {
+function reference(n: number, dependencies: number[][]): boolean {
   const indegree = new Array<number>(n).fill(0);
   const next: number[][] = Array.from({ length: n }, () => []);
-  for (const [task, before] of requires) {
+  for (const [task, before] of dependencies) {
     next[before!]!.push(task!);
     indegree[task!]!++;
   }
@@ -23,17 +23,17 @@ export const taskDependencies: ProblemDefinition = {
   title: 'Can the Build Finish?',
   difficulty: 'medium',
   tags: ['graphs', 'topological-sort'],
-  statement: `A build system has \`n\` tasks numbered \`0\` to \`n - 1\`. Each entry \`[a, b]\` in \`requires\` means task \`a\` can only start after task \`b\` has finished.
+  statement: `A build system has \`n\` tasks numbered \`0\` to \`n - 1\`. Each entry \`[a, b]\` in \`dependencies\` means task \`a\` can only start after task \`b\` has finished.
 
 Return \`true\` if there is an order in which every task can finish, or \`false\` if some tasks wait on each other forever.`,
   functionName: 'canFinish',
   params: [
     { name: 'n', type: 'int' },
-    { name: 'requires', type: 'int[][]' },
+    { name: 'dependencies', type: 'int[][]' },
   ],
   returns: 'bool',
   outputFormat: '`true` or `false`.',
-  constraints: ['1 ≤ n ≤ 10^4', '0 ≤ requires.length ≤ 5 · 10^4', '0 ≤ a, b < n and a ≠ b'],
+  constraints: ['1 ≤ n ≤ 10^4', '0 ≤ dependencies.length ≤ 5 · 10^4', '0 ≤ a, b < n and a ≠ b'],
   examples: [
     {
       args: [
