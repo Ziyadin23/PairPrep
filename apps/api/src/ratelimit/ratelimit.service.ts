@@ -42,16 +42,15 @@ for i = 1, n do
   end
 end
 local allowed = wait == 0
+if not allowed then return {0, wait} end
 for i = 1, n do
   local capacity = tonumber(ARGV[2 + (i - 1) * 2])
   local per_ms = tonumber(ARGV[3 + (i - 1) * 2]) / 1000
-  local value = tokens[i]
-  if allowed then value = value - cost end
+  local value = tokens[i] - cost
   redis.call('HSET', KEYS[i], 'tokens', tostring(value), 'ts', now)
   redis.call('PEXPIRE', KEYS[i], math.ceil(capacity / per_ms) + 1000)
 end
-if allowed then return {1, 0} end
-return {0, wait}
+return {1, 0}
 `;
 
 @Injectable()

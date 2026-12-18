@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { RunKind, RunStatus } from '@pairprep/db';
 import type {
+  CustomTestsInput,
   ResultAttestation,
   RunInput,
   SignedRunResult,
@@ -10,6 +11,7 @@ import type {
   TokenClaims,
 } from '@pairprep/shared';
 import { NotFoundException } from '@nestjs/common';
+import { sha256Hex } from '@pairprep/shared/server';
 import { ProblemsService } from '../problems/problems.service';
 import { AnalyticsService } from '../analytics/analytics.service';
 import { PrismaService } from '../common/prisma.service';
@@ -38,7 +40,13 @@ export class RunsService {
       exitCode: result.exitCode,
       durationMs: result.durationMs,
     });
-    return { ...result, signed: this.attest(claims, 'run', input.language, result) };
+    return {
+      ...result,
+      signed: this.attest(claims, 'run', input.language, result, {
+        codeSha256: sha256Hex(input.code),
+        stdinSha256: sha256Hex(input.stdin ?? ''),
+      }),
+    };
   }
 
   async submit(
@@ -54,7 +62,32 @@ export class RunsService {
       total: result.total,
       durationMs: result.cases.reduce((sum, c) => sum + c.durationMs, 0),
     });
-    return { ...result, signed: this.attest(claims, 'test', input.language, result) };
+    return {
+      ...result,
+      signed: this.attest(claims, 'test', input.language, result, {
+        codeSha256: sha256Hex(input.code),
+      }),
+    };
+  }
+
+  async customTests(
+    claims: TokenClaims,
+    ip: string,
+    input: CustomTestsInput,
+  ): Promise<SignedSubmissionResult> {
+    await this.rateLimit.enforce(runBuckets(claims, ip));
+    const result = await this.queue.run({ kind: 'custom-test', ...input });
+    await this.record(claims, 'TEST', input.language, submissionStatus(result), {
+      passed: result.passed,
+      total: result.total,
+      durationMs: result.cases.reduce((sum, c) => sum + c.durationMs, 0),
+    });
+    return {
+      ...result,
+      signed: this.attest(claims, 'custom-test', input.language, result, {
+        codeSha256: sha256Hex(input.code),
+      }),
+    };
   }
 
   /**
@@ -66,6 +99,7 @@ export class RunsService {
     type: T,
     language: ResultAttestation['language'],
     result: Extract<ResultAttestation, { type: T }>['result'],
+    hashes: { codeSha256: string; stdinSha256?: string },
   ) {
     return this.signing.sign({
       v: 1,
@@ -74,6 +108,7 @@ export class RunsService {
       by: claims.name,
       at: Date.now(),
       language,
+      ...hashes,
       result,
     });
   }
@@ -87,9 +122,14 @@ export class RunsService {
     extra: { exitCode?: number | null; durationMs?: number; passed?: number; total?: number },
   ): Promise<void> {
     try {
-      await this.prisma.codeRun.create({
-        data: { roomId: claims.rid, participantId: claims.pid, language, kind, status, ...extra },
-      });
+      await Promise.all([
+        this.prisma.codeRun.create({
+          data: { roomId: claims.rid, participantId: claims.pid, language, kind, status, ...extra },
+        }),
+        this.prisma.room
+          .update({ where: { id: claims.rid }, data: { lastActiveAt: new Date() } })
+          .catch(() => undefined),
+      ]);
     } catch (err) {
       this.logger.warn(`Could not record run: ${String(err)}`);
     }

@@ -94,8 +94,14 @@ describe('GET /analytics/summary', () => {
         { day: yesterday, metric: 'peak_concurrent', value: 8 },
       ],
     });
-    await ctx.redis.set('pairprep:rt:connections:rt1', 3);
-    await ctx.redis.set('pairprep:rt:connections:rt2', 2);
+    const now = Date.now();
+    await ctx.redis.hset(
+      'pairprep:rt:instances',
+      'rt1',
+      JSON.stringify({ count: 3, ts: now }),
+      'rt2',
+      JSON.stringify({ count: 2, ts: now }),
+    );
 
     const res = await request(ctx.server).get('/analytics/summary');
     expect(res.status).toBe(200);
