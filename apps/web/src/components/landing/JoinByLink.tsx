@@ -28,9 +28,11 @@ export function JoinByLink() {
       <div className="flex gap-2">
         <input
           id="room-link"
-          className="h-10 min-w-0 flex-1 rounded-md border border-board-edge bg-white px-3 text-[15px] placeholder:text-ink-faint focus:border-marker-blue focus:outline-none focus-visible:outline-none focus:ring-2 focus:ring-marker-blue/25"
+          className="h-10 min-w-0 flex-1 rounded-md border border-board-edge bg-surface px-3 text-[15px] text-ink placeholder:text-ink-faint focus:border-marker-blue focus:ring-2 focus:ring-marker-blue/25 focus-visible:outline-2 focus-visible:outline-transparent"
           placeholder="https://…/r/…"
           value={value}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? 'room-link-error' : undefined}
           onChange={(e) => {
             setValue(e.target.value);
             setError('');
@@ -40,7 +42,7 @@ export function JoinByLink() {
           Join room
         </Button>
       </div>
-      <ErrorText>{error}</ErrorText>
+      <ErrorText id="room-link-error">{error}</ErrorText>
     </form>
   );
 }

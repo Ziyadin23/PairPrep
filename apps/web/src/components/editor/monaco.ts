@@ -32,9 +32,22 @@ monaco.editor.defineTheme('pairprep-ink', {
   colors: {
     'editor.background': '#18212b',
     'editor.lineHighlightBackground': '#1f2a36',
-    'editorLineNumber.foreground': '#4a5663',
-    'editorLineNumber.activeForeground': '#9aa6b2',
+    'editorLineNumber.foreground': '#6b7a8c',
+    'editorLineNumber.activeForeground': '#b8c4d0',
     'editorGutter.background': '#18212b',
+  },
+});
+
+monaco.editor.defineTheme('pairprep-light', {
+  base: 'vs',
+  inherit: true,
+  rules: [],
+  colors: {
+    'editor.background': '#ffffff',
+    'editor.lineHighlightBackground': '#f4f6f7',
+    'editorLineNumber.foreground': '#596573',
+    'editorLineNumber.activeForeground': '#18212b',
+    'editorGutter.background': '#ffffff',
   },
 });
 

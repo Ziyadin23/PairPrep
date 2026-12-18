@@ -6,7 +6,7 @@ const variants: Record<Variant, string> = {
   primary:
     'bg-marker-blue text-white hover:bg-marker-blue-dark disabled:bg-marker-blue/50 shadow-[0_1px_0_rgba(24,33,43,0.25)]',
   secondary:
-    'bg-white text-ink border border-board-edge hover:border-ink-faint disabled:text-ink-faint',
+    'bg-surface text-ink border border-board-edge hover:border-ink-faint disabled:text-ink-faint',
   ghost: 'text-ink-soft hover:text-ink hover:bg-board-edge/60',
 };
 
@@ -36,17 +36,17 @@ export function TextField({
       </label>
       <input
         id={id}
-        className="h-10 rounded-md border border-board-edge bg-white px-3 text-[15px] text-ink placeholder:text-ink-faint focus:border-marker-blue focus:outline-none focus-visible:outline-none focus:ring-2 focus:ring-marker-blue/25"
+        className="h-10 rounded-md border border-board-edge bg-surface px-3 text-[15px] text-ink placeholder:text-ink-faint focus:border-marker-blue focus:ring-2 focus:ring-marker-blue/25 focus-visible:outline-2 focus-visible:outline-transparent"
         {...props}
       />
     </div>
   );
 }
 
-export function ErrorText({ children }: { children: React.ReactNode }) {
+export function ErrorText({ id, children }: { id?: string; children: React.ReactNode }) {
   if (!children) return null;
   return (
-    <p role="alert" className="text-sm text-marker-red">
+    <p id={id} role="alert" className="text-sm text-marker-red">
       {children}
     </p>
   );

@@ -72,15 +72,62 @@ describe('NotesSaver', () => {
     expect(calls).toHaveLength(1);
   });
 
-  it('reports an error, and still sends newer text after a failed save', async () => {
+  it('retries automatically after a transient failure and sends newer text first', async () => {
     saver.change('one');
     vi.advanceTimersByTime(700);
-    saver.change('two');
+    expect(calls.map((c) => c.content)).toEqual(['one']);
+
     calls[0]!.done.reject(new Error('offline'));
-    await vi.runAllTimersAsync();
-    expect(calls.map((c) => c.content)).toEqual(['one', 'two']);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(states.at(-1)).toBe('retrying');
+    expect(saver.pending).toBe(true);
+
+    // Backoff fires at 1s and retries 'one'.
+    vi.advanceTimersByTime(1_000);
+    expect(calls.map((c) => c.content)).toEqual(['one', 'one']);
+
+    // Newer text arrives while retry is in flight and fails -> sends 'two' immediately.
+    saver.change('two');
     calls[1]!.done.reject(new Error('offline'));
-    await vi.runAllTimersAsync();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(calls.map((c) => c.content)).toEqual(['one', 'one', 'two']);
+
+    calls[2]!.done.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(states.at(-1)).toBe('saved');
+    expect(saver.pending).toBe(false);
+  });
+
+  it('stops retrying on non-429 4xx errors', async () => {
+    saver.change('bad');
+    vi.advanceTimersByTime(700);
+    calls[0]!.done.reject(Object.assign(new Error('Forbidden'), { status: 403 }));
+    await Promise.resolve();
+    await Promise.resolve();
     expect(states.at(-1)).toBe('error');
+
+    vi.advanceTimersByTime(60_000);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('retries 429 rate-limit responses and stops timers when stopped', async () => {
+    saver.change('busy');
+    vi.advanceTimersByTime(700);
+    calls[0]!.done.reject(Object.assign(new Error('Too Many Requests'), { status: 429 }));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(states.at(-1)).toBe('retrying');
+
+    saver.stop();
+    // stop() flushes once with keepalive, then no further retry timers run.
+    expect(calls).toHaveLength(2);
+    calls[1]!.done.reject(new Error('closed'));
+    await Promise.resolve();
+    await Promise.resolve();
+    vi.advanceTimersByTime(60_000);
+    expect(calls).toHaveLength(2);
   });
 });

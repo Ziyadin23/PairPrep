@@ -10,11 +10,27 @@ export type Verified<T> =
   | { status: 'invalid' }
   | { status: 'unavailable' };
 
+/** Increments whenever the browser regains network connectivity. */
+function useOnlineTick(): number {
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const bump = () => setTick((t) => t + 1);
+    window.addEventListener('online', bump);
+    return () => window.removeEventListener('online', bump);
+  }, []);
+  return tick;
+}
+
 /**
  * A run or test result from the shared output, if the API signed it for this
- * room. Anything else is reported as invalid and must not be shown as a result.
+ * room. Automatically retries verification when connectivity returns.
  */
-export function useVerifiedResult(signed: unknown, roomId: string): Verified<ResultAttestation> {
+export function useVerifiedResult(
+  signed: unknown,
+  roomId: string,
+  synced = true,
+): Verified<ResultAttestation> {
+  const onlineTick = useOnlineTick();
   const [state, setState] = useState<{ signed: unknown; verified: Verified<ResultAttestation> }>({
     signed: undefined,
     verified: { status: 'checking' },
@@ -25,7 +41,9 @@ export function useVerifiedResult(signed: unknown, roomId: string): Verified<Res
       (value) => {
         if (!active) return;
         const ok =
-          value?.v === 1 && (value.type === 'run' || value.type === 'test') && value.rid === roomId;
+          value?.v === 1 &&
+          (value.type === 'run' || value.type === 'test' || value.type === 'custom-test') &&
+          value.rid === roomId;
         setState({ signed, verified: ok ? { status: 'valid', value } : { status: 'invalid' } });
       },
       () => active && setState({ signed, verified: { status: 'unavailable' } }),
@@ -33,12 +51,17 @@ export function useVerifiedResult(signed: unknown, roomId: string): Verified<Res
     return () => {
       active = false;
     };
-  }, [signed, roomId]);
+  }, [signed, roomId, onlineTick, synced]);
   return state.signed === signed ? state.verified : { status: 'checking' };
 }
 
 /** The revealed hints that the API signed for this room. Others are dropped. */
-export function useVerifiedHints(entries: unknown[], roomId: string): HintAttestation[] {
+export function useVerifiedHints(
+  entries: unknown[],
+  roomId: string,
+  synced = true,
+): HintAttestation[] {
+  const onlineTick = useOnlineTick();
   const [hints, setHints] = useState<HintAttestation[]>([]);
   useEffect(() => {
     let active = true;
@@ -64,6 +87,6 @@ export function useVerifiedHints(entries: unknown[], roomId: string): HintAttest
     return () => {
       active = false;
     };
-  }, [entries, roomId]);
+  }, [entries, roomId, onlineTick, synced]);
   return hints;
 }

@@ -26,17 +26,40 @@ export function Markdown({ text, className = '' }: { text: string; className?: s
 }
 
 function inline(text: string): ReactNode[] {
-  return text.split(/(`[^`]+`|\*\*[^*]+\*\*)/g).map((part, i) => {
-    if (part.startsWith('`') && part.endsWith('`') && part.length > 1) {
-      return (
-        <code key={i} className="rounded bg-ink/[0.06] px-1 py-px font-mono text-[0.9em]">
-          {part.slice(1, -1)}
-        </code>
+  const out: ReactNode[] = [];
+  let i = 0;
+  let key = 0;
+  while (i < text.length) {
+    const codeStart = text.indexOf('`', i);
+    const boldStart = text.indexOf('**', i);
+    const next =
+      codeStart === -1 ? boldStart : boldStart === -1 ? codeStart : Math.min(codeStart, boldStart);
+    if (next === -1) {
+      out.push(<Fragment key={key++}>{text.slice(i)}</Fragment>);
+      break;
+    }
+    if (next > i) out.push(<Fragment key={key++}>{text.slice(i, next)}</Fragment>);
+    if (next === codeStart) {
+      const end = text.indexOf('`', next + 1);
+      if (end === -1) {
+        out.push(<Fragment key={key++}>{text.slice(next)}</Fragment>);
+        break;
+      }
+      out.push(
+        <code key={key++} className="rounded bg-ink/[0.08] px-1 py-px font-mono text-[0.9em]">
+          {text.slice(next + 1, end)}
+        </code>,
       );
+      i = end + 1;
+    } else {
+      const end = text.indexOf('**', next + 2);
+      if (end === -1) {
+        out.push(<Fragment key={key++}>{text.slice(next)}</Fragment>);
+        break;
+      }
+      out.push(<strong key={key++}>{inline(text.slice(next + 2, end))}</strong>);
+      i = end + 2;
     }
-    if (part.startsWith('**') && part.endsWith('**') && part.length > 3) {
-      return <strong key={i}>{part.slice(2, -2)}</strong>;
-    }
-    return <Fragment key={i}>{part}</Fragment>;
-  });
+  }
+  return out;
 }

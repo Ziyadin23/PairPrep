@@ -41,3 +41,17 @@ test('a malformed link is rejected on the landing page', async ({ page }) => {
   await page.getByRole('button', { name: 'Join room' }).click();
   await expect(page.getByText('That does not look like a PairPrep room link.')).toBeVisible();
 });
+
+test('copying an invite link on localhost explains that it only works on this computer', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByLabel('Your name').fill('Ada');
+  await page.getByRole('button', { name: 'Create room' }).click();
+  await expect(page).toHaveURL(/\/r\/[A-Za-z0-9_-]{22}$/);
+
+  await page.getByTestId('copy-invite-link').click();
+  const note = page.getByTestId('invite-link-note');
+  await expect(note).toBeVisible();
+  await expect(note).toContainText('This link only works on this computer.');
+});

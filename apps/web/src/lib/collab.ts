@@ -13,6 +13,8 @@ export interface PresenceUser {
   role: Role;
 }
 
+export type RoomCloseReason = 'full' | 'not-found' | 'rate-limited' | 'unavailable';
+
 export interface CollabSession {
   doc: Y.Doc;
   provider: WebsocketProvider;
@@ -21,11 +23,19 @@ export interface CollabSession {
   code: Y.Text;
   /** Language, problem, timer. */
   meta: Y.Map<unknown>;
+  /** Refreshes the auth token / presence in place without destroying the editor or Y.Doc. */
+  updateSession(token: string, user: PresenceUser): void;
+  /** Re-enables WebSocket connection after a transient server close. */
+  reconnect(): void;
   destroy(): void;
 }
 
-/** Close code the realtime server sends for a missing, invalid or expired token. */
+/** Close codes sent by the realtime server. */
+const CLOSE_RATE_LIMITED = 1008;
+const CLOSE_UNAVAILABLE = 1011;
 const CLOSE_UNAUTHORIZED = 4401;
+const CLOSE_NOT_FOUND = 4404;
+const CLOSE_ROOM_FULL = 4413;
 
 declare global {
   interface Window {
@@ -48,6 +58,7 @@ export function createCollabSession(options: {
   token: string;
   user: PresenceUser;
   onUnauthorized: () => void;
+  onCloseReason?: (reason: RoomCloseReason) => void;
 }): CollabSession {
   const doc = new Y.Doc();
   const local = new IndexeddbPersistence(`pairprep:${options.roomId}`, doc);
@@ -58,9 +69,21 @@ export function createCollabSession(options: {
   provider.awareness.setLocalStateField('user', options.user);
 
   provider.on('connection-close', (event) => {
-    if (event?.code === CLOSE_UNAUTHORIZED) {
+    const code = event?.code;
+    if (code === CLOSE_UNAUTHORIZED) {
       provider.shouldConnect = false;
       options.onUnauthorized();
+    } else if (code === CLOSE_ROOM_FULL) {
+      provider.shouldConnect = false;
+      options.onCloseReason?.('full');
+    } else if (code === CLOSE_NOT_FOUND) {
+      provider.shouldConnect = false;
+      options.onCloseReason?.('not-found');
+    } else if (code === CLOSE_RATE_LIMITED) {
+      provider.shouldConnect = false;
+      options.onCloseReason?.('rate-limited');
+    } else if (code === CLOSE_UNAVAILABLE) {
+      options.onCloseReason?.('unavailable');
     }
   });
 
@@ -72,6 +95,15 @@ export function createCollabSession(options: {
     awareness: provider.awareness,
     code: doc.getText('code'),
     meta: doc.getMap('meta'),
+    updateSession(token: string, user: PresenceUser) {
+      provider.params = { ...provider.params, room: options.roomId, token };
+      provider.awareness.setLocalStateField('user', user);
+      provider.disconnect();
+      provider.connect();
+    },
+    reconnect() {
+      provider.connect();
+    },
     destroy() {
       provider.awareness.setLocalState(null);
       provider.destroy();

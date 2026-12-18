@@ -29,19 +29,33 @@ const TICK_MS = 38;
 function useTypedCount(): number {
   const [count, setCount] = useState(0);
   useEffect(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    if (mq.matches) {
       setCount(TOTAL);
       return;
     }
+    let timer: number | undefined;
     const start = window.setTimeout(() => {
-      const timer = window.setInterval(() => {
+      timer = window.setInterval(() => {
         setCount((c) => {
-          if (c >= TOTAL) window.clearInterval(timer);
+          if (c >= TOTAL && timer !== undefined) window.clearInterval(timer);
           return Math.min(TOTAL, c + 1);
         });
       }, TICK_MS);
     }, 500);
-    return () => window.clearTimeout(start);
+    const onMotionChange = (e: MediaQueryListEvent) => {
+      if (e.matches) {
+        window.clearTimeout(start);
+        if (timer !== undefined) window.clearInterval(timer);
+        setCount(TOTAL);
+      }
+    };
+    mq.addEventListener('change', onMotionChange);
+    return () => {
+      window.clearTimeout(start);
+      if (timer !== undefined) window.clearInterval(timer);
+      mq.removeEventListener('change', onMotionChange);
+    };
   }, []);
   return count;
 }

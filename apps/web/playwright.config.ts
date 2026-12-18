@@ -14,6 +14,7 @@ const env = {
   PISTON_URL: process.env.PISTON_URL ?? 'http://localhost:2000',
   NEXT_TELEMETRY_DISABLED: '1',
   ROOM_IDLE_MS: '1000',
+  MAX_ROOM_BYTES: '2000000',
   // The suite creates many rooms from one address.
   ROOMS_PER_MINUTE: '1000',
 };

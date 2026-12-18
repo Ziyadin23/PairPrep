@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto';
 import { ed25519 } from '@noble/curves/ed25519.js';
-import { describe, expect, it } from 'vitest';
-import { verifyWithKey } from './signed';
+import { describe, expect, it, vi } from 'vitest';
+import { api } from './api';
+import { sha256Hex, verifySigned, verifyWithKey } from './signed';
 
 const toBase64Url = (bytes: Uint8Array) =>
   btoa(String.fromCharCode(...bytes))
@@ -43,5 +45,28 @@ describe('verifyWithKey', () => {
     expect(
       verifyWithKey({ kind: 'test', result: { passed: 13, total: 13 } }, publicKey),
     ).toBeNull();
+  });
+});
+
+describe('verifySigned cache safety', () => {
+  it('cannot be poisoned by verifying a tampered payload with a legitimate signature first', async () => {
+    vi.spyOn(api, 'getSigningKey').mockResolvedValue({
+      alg: 'Ed25519',
+      publicKey: toBase64Url(publicKey),
+    });
+    const legit = signed({ passed: 3, total: 3 });
+    const tampered = { payload: '{"passed":99}', signature: legit.signature };
+
+    expect(await verifySigned(tampered)).toBeNull();
+    expect(await verifySigned(legit)).toEqual({ passed: 3, total: 3 });
+  });
+});
+
+describe('sha256Hex', () => {
+  it('matches node:crypto SHA-256 across empty, ASCII, multi-block, and UTF-8 inputs', () => {
+    const cases = ['', 'abc', 'print("héllo")', 'x'.repeat(200), '🚀 PairPrep\nline 2'];
+    for (const text of cases) {
+      expect(sha256Hex(text)).toBe(createHash('sha256').update(text, 'utf8').digest('hex'));
+    }
   });
 });

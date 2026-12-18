@@ -1,5 +1,6 @@
 import type {
   CreateRoomResponse,
+  CustomTestsInput,
   JoinRoomResponse,
   ProblemDetail,
   ProblemSummary,
@@ -72,6 +73,12 @@ export const api = {
     }),
   submit: (roomId: string, token: string, body: SubmissionInput) =>
     apiFetch<SignedSubmissionResult>(`/rooms/${roomId}/submissions`, {
+      method: 'POST',
+      token,
+      body: JSON.stringify(body),
+    }),
+  customTests: (roomId: string, token: string, body: CustomTestsInput) =>
+    apiFetch<SignedSubmissionResult>(`/rooms/${roomId}/custom-tests`, {
       method: 'POST',
       token,
       body: JSON.stringify(body),
