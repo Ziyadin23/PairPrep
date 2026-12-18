@@ -30,7 +30,6 @@
     "@tailwindcss/postcss": "^4.1.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
-    "eslint-plugin-react-hooks": "^7.0.0",
     "tailwindcss": "^4.1.0",
     "vitest": "^4.1.0"
   }

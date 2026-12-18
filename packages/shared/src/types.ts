@@ -40,6 +40,7 @@ export interface TokenClaims {
 
 export type RunStatus =
   | 'OK'
+  | 'WRONG_ANSWER'
   | 'RUNTIME_ERROR'
   | 'COMPILE_ERROR'
   | 'TIMEOUT'
@@ -99,6 +100,10 @@ export type ResultAttestation =
       by: string;
       at: number;
       language: LanguageId;
+      /** Optional SHA-256 hex digest of the code that produced this result. */
+      codeSha256?: string;
+      /** Optional SHA-256 hex digest of stdin that produced this result. */
+      stdinSha256?: string;
       result: RunResult;
     }
   | {
@@ -108,6 +113,19 @@ export type ResultAttestation =
       by: string;
       at: number;
       language: LanguageId;
+      /** Optional SHA-256 hex digest of the code that produced this result. */
+      codeSha256?: string;
+      result: SubmissionResult;
+    }
+  | {
+      v: 1;
+      type: 'custom-test';
+      rid: string;
+      by: string;
+      at: number;
+      language: LanguageId;
+      /** Optional SHA-256 hex digest of the code that produced this result. */
+      codeSha256?: string;
       result: SubmissionResult;
     };
 

@@ -41,6 +41,22 @@ export const submissionSchema = z.object({
 });
 export type SubmissionInput = z.infer<typeof submissionSchema>;
 
+export const customTestCaseSchema = z.object({
+  input: z.string().refine((s) => byteLength(s) <= LIMITS.stdinMaxBytes, 'Input is too large'),
+  expected: z
+    .string()
+    .refine((s) => byteLength(s) <= LIMITS.outputMaxBytes, 'Expected output is too large')
+    .optional(),
+});
+export type CustomTestCaseInput = z.infer<typeof customTestCaseSchema>;
+
+export const customTestsSchema = z.object({
+  language: z.enum(LANGUAGE_IDS),
+  code: codeSchema,
+  cases: z.array(customTestCaseSchema).min(1).max(10),
+});
+export type CustomTestsInput = z.infer<typeof customTestsSchema>;
+
 export const notesSchema = z.object({
   content: z.string().refine((s) => byteLength(s) <= LIMITS.notesMaxBytes, 'Notes are too long'),
 });

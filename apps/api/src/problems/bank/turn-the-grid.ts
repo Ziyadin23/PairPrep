@@ -20,7 +20,7 @@ As a follow-up, think about how you would do it in place, without a second grid.
   params: [{ name: 'grid', type: 'int[][]' }],
   returns: 'int[][]',
   outputFormat: 'The rotated grid as a JSON array of rows.',
-  constraints: ['1 ≤ n ≤ 200', '0 ≤ grid[r][c] ≤ 255'],
+  constraints: ['1 ≤ n ≤ 100', '0 ≤ grid[r][c] ≤ 255'],
   examples: [
     {
       args: [
@@ -52,7 +52,7 @@ As a follow-up, think about how you would do it in place, without a second grid.
   hidden: () => {
     const r = rng(606);
     const square = (n: number) => Array.from({ length: n }, () => r.array(n, 0, 255));
-    return [[[[42]]], [square(4)], [square(5)], [square(17)], [square(100)], [square(200)]];
+    return [[[[42]]], [square(4)], [square(5)], [square(17)], [square(64)], [square(100)]];
   },
   reference: reference as ProblemDefinition['reference'],
   hints: [

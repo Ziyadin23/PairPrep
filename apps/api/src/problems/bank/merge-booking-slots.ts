@@ -68,7 +68,7 @@ Return the combined blocks sorted by start time.`,
         ],
       ],
     ];
-    for (const n of [10, 100, 1000, 10_000]) {
+    for (const n of [10, 100, 1000, 8_000]) {
       const span = n * 20;
       const slots = Array.from({ length: n }, () => {
         const start = r.int(0, span);

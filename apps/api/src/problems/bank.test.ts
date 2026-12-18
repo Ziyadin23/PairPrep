@@ -1,4 +1,4 @@
-import { LANGUAGE_IDS } from '@pairprep/shared';
+import { LANGUAGE_IDS, LIMITS, utf8Length } from '@pairprep/shared';
 import { describe, expect, it } from 'vitest';
 import { PROBLEMS } from './bank';
 import { SigningService } from '../common/signing.service';
@@ -38,9 +38,68 @@ describe('problem bank', () => {
       expect(JSON.stringify(problem.hidden())).toBe(JSON.stringify(problem.hidden()));
     });
 
-    it('keeps every test input under 1 MB', () => {
+    it('keeps every test input under 1 MB and expected output under the 64 KB cap', () => {
       for (const c of service.testCases(problem.slug)) {
         expect(c.input.length).toBeLessThan(1_000_000);
+        // Check both compact JSON and Python's default spaced json.dumps output.
+        const compactBytes = utf8Length(c.expected) + 1;
+        const spacedBytes = utf8Length(c.expected.replace(/,/g, ', ').replace(/:/g, ': ')) + 1;
+        expect(compactBytes).toBeLessThanOrEqual(LIMITS.outputMaxBytes);
+        expect(spacedBytes).toBeLessThanOrEqual(LIMITS.outputMaxBytes);
+      }
+    });
+
+    it('uses parameter and function names safe across all supported languages', () => {
+      const reserved = new Set([
+        // Python keywords & common builtins
+        'from',
+        'import',
+        'def',
+        'class',
+        'in',
+        'is',
+        'lambda',
+        'pass',
+        'global',
+        'nonlocal',
+        'yield',
+        'map',
+        'list',
+        'dict',
+        'set',
+        'str',
+        'int',
+        'min',
+        'max',
+        'len',
+        'id',
+        // JS/TS, Java, C++, Go keywords
+        'new',
+        'delete',
+        'default',
+        'switch',
+        'case',
+        'package',
+        'func',
+        'chan',
+        'defer',
+        'go',
+        'range',
+        'select',
+        'type',
+        'var',
+        'requires',
+        'template',
+        'namespace',
+        'operator',
+        'public',
+        'private',
+        'static',
+        'final',
+      ]);
+      expect(reserved.has(problem.functionName)).toBe(false);
+      for (const param of problem.params) {
+        expect(reserved.has(param.name)).toBe(false);
       }
     });
 
@@ -50,12 +109,15 @@ describe('problem bank', () => {
       expect(problem.hints.length).toBeGreaterThanOrEqual(2);
     });
 
-    it('has starter code for every language', () => {
+    it('has typed starter code for every language', () => {
       const starters = starterCode(problem);
       for (const id of LANGUAGE_IDS) expect(starters[id].length).toBeGreaterThan(20);
       expect(starters.javascript).toContain(`function ${problem.functionName}(`);
       expect(starters.typescript).toContain(`function ${problem.functionName}(`);
       expect(starters.python).toContain('def ');
+      expect(starters.java).toContain(`${problem.functionName}(`);
+      expect(starters.cpp).toContain(`${problem.functionName}(`);
+      expect(starters.go).toContain(`func ${problem.functionName}(`);
     });
   });
 });

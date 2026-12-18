@@ -1,14 +1,14 @@
 import type { ProblemDefinition } from '../types';
 import { rng } from './random';
 
-function reference(map: string[]): number {
-  const rows = map.length;
-  const cols = map[0]?.length ?? 0;
-  const seen = map.map((row) => Array.from(row, () => false));
+function reference(grid: string[]): number {
+  const rows = grid.length;
+  const cols = grid[0]?.length ?? 0;
+  const seen = grid.map((row) => Array.from(row, () => false));
   let regions = 0;
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
-      if (map[r]![c] !== '#' || seen[r]![c]) continue;
+      if (grid[r]![c] !== '#' || seen[r]![c]) continue;
       regions++;
       const queue: [number, number][] = [[r, c]];
       seen[r]![c] = true;
@@ -27,7 +27,7 @@ function reference(map: string[]): number {
             ny < rows &&
             nx >= 0 &&
             nx < cols &&
-            map[ny]![nx] === '#' &&
+            grid[ny]![nx] === '#' &&
             !seen[ny]![nx]
           ) {
             seen[ny]![nx] = true;
@@ -49,7 +49,7 @@ export const countLandRegions: ProblemDefinition = {
 
 Return the number of separate land regions.`,
   functionName: 'countLandRegions',
-  params: [{ name: 'map', type: 'string[]' }],
+  params: [{ name: 'grid', type: 'string[]' }],
   returns: 'int',
   outputFormat: 'A single integer.',
   constraints: ['1 ≤ rows, columns ≤ 200', 'All rows have the same length.'],
