@@ -19,12 +19,22 @@ const PACKAGES = [
   ['go', '1.16.2'],
 ];
 
+const INSTALL_TIMEOUT_MS = 180_000;
+const VALID_NAMES = PACKAGES.map(([lang]) => lang);
+
 const [url = process.env.PISTON_URL ?? 'http://localhost:2000', ...args] = process.argv.slice(2);
 const only =
   args.length > 0 ? args : (process.env.PISTON_LANGUAGES ?? '').split(/\s+/).filter(Boolean);
 
+const unknown = only.filter((name) => !VALID_NAMES.includes(name));
+if (unknown.length > 0) {
+  console.error(
+    `Unknown language(s): ${unknown.join(', ')}. Valid choices: ${VALID_NAMES.join(', ')}`,
+  );
+}
+
 async function runtimes() {
-  const res = await fetch(`${url}/api/v2/runtimes`);
+  const res = await fetch(`${url}/api/v2/runtimes`, { signal: AbortSignal.timeout(10_000) });
   if (!res.ok) throw new Error(`Piston answered ${res.status}`);
   return res.json();
 }
@@ -42,6 +52,7 @@ async function waitForPiston() {
 }
 
 const installed = await waitForPiston();
+const failed = [];
 for (const [language, version] of PACKAGES) {
   if (only.length > 0 && !only.includes(language)) continue;
   const have = installed.some(
@@ -52,16 +63,28 @@ for (const [language, version] of PACKAGES) {
     continue;
   }
   process.stdout.write(`${language} ${version}: installing... `);
-  const res = await fetch(`${url}/api/v2/packages`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ language, version }),
-  });
-  if (!res.ok) {
+  try {
+    const res = await fetch(`${url}/api/v2/packages`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ language, version }),
+      signal: AbortSignal.timeout(INSTALL_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      console.log('failed');
+      console.error(await res.text());
+      failed.push(language);
+      continue;
+    }
+    console.log('done');
+  } catch (err) {
     console.log('failed');
-    console.error(await res.text());
-    process.exit(1);
+    console.error(String(err));
+    failed.push(language);
   }
-  console.log('done');
 }
 console.log('Runtimes:', (await runtimes()).map((r) => `${r.language} ${r.version}`).join(', '));
+if (failed.length > 0 || unknown.length > 0) {
+  if (failed.length > 0) console.error(`Failed to install: ${failed.join(', ')}`);
+  process.exit(1);
+}

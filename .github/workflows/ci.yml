@@ -4,10 +4,17 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    # Weekly compiled-language sandbox check (Java, C++, Go).
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   NEXT_TELEMETRY_DISABLED: '1'
@@ -137,12 +144,53 @@ jobs:
           node infra/piston/install-packages.mjs "$PISTON_URL" python node
       - run: pnpm --filter @pairprep/api exec vitest run test/sandbox.test.ts
       - if: failure()
-        run: docker compose logs piston
+        run: docker compose -f docker-compose.dev.yml logs piston
+
+  sandbox-compiled:
+    name: Sandbox compiled languages (Java, C++, Go)
+    if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: pairprep
+          POSTGRES_PASSWORD: pairprep
+          POSTGRES_DB: pairprep_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U pairprep" --health-interval 5s --health-timeout 3s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://pairprep:pairprep@localhost:5432/pairprep_test
+      TEST_REDIS_URL: redis://localhost:6379/15
+      PISTON_URL: http://localhost:2000
+      SANDBOX_TESTS: '1'
+      SANDBOX_COMPILED: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start Piston
+        run: docker compose -f docker-compose.dev.yml up -d piston
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:packages
+      - name: Install Piston runtimes (python, node, java, gcc, go)
+        run: node infra/piston/install-packages.mjs "$PISTON_URL" python node java gcc go
+      - run: pnpm --filter @pairprep/api exec vitest run test/sandbox.test.ts
+      - if: failure()
+        run: docker compose -f docker-compose.dev.yml logs piston
 
   images:
     name: Build and push images
     needs: [check, e2e, sandbox]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -152,8 +200,11 @@ jobs:
         app: [web, api, realtime]
     steps:
       - uses: actions/checkout@v7
+      - uses: docker/setup-qemu-action@v3
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
       - uses: docker/setup-buildx-action@v4
       - uses: docker/login-action@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -164,7 +215,8 @@ jobs:
         with:
           context: .
           file: apps/${{ matrix.app }}/Dockerfile
-          push: true
+          platforms: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
+          push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           tags: |
             ${{ env.IMAGE }}:${{ github.sha }}
             ${{ env.IMAGE }}:latest
@@ -177,6 +229,7 @@ jobs:
   deploy:
     name: Deploy
     needs: images
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     concurrency: deploy-production
     permissions:
@@ -207,12 +260,12 @@ jobs:
           install -d -m 700 ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          if [ -n "$KNOWN_HOSTS" ]; then
-            printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          else
-            ssh-keyscan -H "$DEPLOY_HOST" > ~/.ssh/known_hosts
+          if [ -z "$KNOWN_HOSTS" ]; then
+            echo "DEPLOY_KNOWN_HOSTS secret must be set for verified SSH deploys." >&2
+            exit 1
           fi
-          echo "SSH=ssh -i $HOME/.ssh/deploy_key ${DEPLOY_USER:-deploy}@$DEPLOY_HOST" >> "$GITHUB_ENV"
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          echo "SSH=ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -i $HOME/.ssh/deploy_key ${DEPLOY_USER:-deploy}@$DEPLOY_HOST" >> "$GITHUB_ENV"
       - name: Copy stack files
         if: steps.config.outputs.enabled == 'true'
         run: |
@@ -226,15 +279,24 @@ jobs:
           ACME_EMAIL: ${{ secrets.ACME_EMAIL }}
           POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
           TOKEN_SECRET: ${{ secrets.TOKEN_SECRET }}
+          RUN_CONCURRENCY: ${{ vars.RUN_CONCURRENCY }}
+          RUN_QUEUE_MAX: ${{ vars.RUN_QUEUE_MAX }}
+          BACKUP_KEEP_DAYS: ${{ vars.BACKUP_KEEP_DAYS }}
+          ROOM_RETENTION_DAYS: ${{ vars.ROOM_RETENTION_DAYS }}
         run: |
-          printf '%s\n' \
-            "DOMAIN=$DOMAIN" \
-            "ACME_EMAIL=$ACME_EMAIL" \
-            "POSTGRES_PASSWORD=$POSTGRES_PASSWORD" \
-            "TOKEN_SECRET=$TOKEN_SECRET" \
-            "IMAGE_REGISTRY=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" \
-            "IMAGE_TAG=$GITHUB_SHA" |
-            $SSH 'umask 077 && cat > /opt/pairprep/.env'
+          {
+            printf '%s\n' \
+              "DOMAIN=$DOMAIN" \
+              "ACME_EMAIL=$ACME_EMAIL" \
+              "POSTGRES_PASSWORD=$POSTGRES_PASSWORD" \
+              "TOKEN_SECRET=$TOKEN_SECRET" \
+              "IMAGE_REGISTRY=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" \
+              "IMAGE_TAG=$GITHUB_SHA"
+            [ -n "$RUN_CONCURRENCY" ] && printf 'RUN_CONCURRENCY=%s\n' "$RUN_CONCURRENCY"
+            [ -n "$RUN_QUEUE_MAX" ] && printf 'RUN_QUEUE_MAX=%s\n' "$RUN_QUEUE_MAX"
+            [ -n "$BACKUP_KEEP_DAYS" ] && printf 'BACKUP_KEEP_DAYS=%s\n' "$BACKUP_KEEP_DAYS"
+            [ -n "$ROOM_RETENTION_DAYS" ] && printf 'ROOM_RETENTION_DAYS=%s\n' "$ROOM_RETENTION_DAYS"
+          } | $SSH 'umask 077 && cat > /opt/pairprep/.env'
       - name: Deploy
         if: steps.config.outputs.enabled == 'true'
         env:
@@ -242,7 +304,9 @@ jobs:
         run: |
           printf '%s' "$REGISTRY_TOKEN" | $SSH "docker login ghcr.io -u ${{ github.actor }} --password-stdin"
           $SSH "cd /opt/pairprep && IMAGE_TAG=$GITHUB_SHA ./deploy.sh"
-          $SSH "docker logout ghcr.io"
+      - name: Log out of GHCR on server
+        if: always() && steps.config.outputs.enabled == 'true' && env.SSH != ''
+        run: $SSH "docker logout ghcr.io" || true
       - name: Check the live site
         if: steps.config.outputs.enabled == 'true'
         run: |

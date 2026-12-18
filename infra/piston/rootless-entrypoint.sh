@@ -6,11 +6,19 @@ set -e
 cd /sys/fs/cgroup
 mkdir -p isolate
 echo 1 > isolate/cgroup.procs
-echo '+cpu +io +memory +pids' > cgroup.subtree_control
+for ctrl in cpu io memory pids; do
+  echo "+$ctrl" > cgroup.subtree_control 2>/dev/null || true
+done
 cd isolate
 mkdir -p init
 echo 1 > init/cgroup.procs
-echo '+memory' > cgroup.subtree_control
+for ctrl in memory pids cpu; do
+  echo "+$ctrl" > cgroup.subtree_control 2>/dev/null || true
+done
 echo "Initialized cgroup (rootless mode)"
-chown -R piston:piston /piston
+if [ "$(stat -c %U /piston/packages 2>/dev/null || true)" != "piston" ]; then
+  chown -R piston:piston /piston
+else
+  chown piston:piston /piston /piston/packages
+fi
 exec su -- piston -c 'ulimit -n 65536 && node /piston_api/src'

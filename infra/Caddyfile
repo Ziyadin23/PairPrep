@@ -2,6 +2,7 @@
 # $DOMAIN automatically (Let's Encrypt), and redirects HTTP to HTTPS.
 {
 	email {$ACME_EMAIL}
+	admin off
 }
 
 {$DOMAIN} {
@@ -12,7 +13,8 @@
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
 		Referrer-Policy "strict-origin-when-cross-origin"
-		Permissions-Policy "camera=(), microphone=(), geolocation=(), interest-cohort=()"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; worker-src 'self' blob:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 		-Server
 	}
 

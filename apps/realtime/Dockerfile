@@ -20,5 +20,5 @@ WORKDIR /app
 COPY --from=build --chown=node:node /out .
 USER node
 EXPOSE 1234
-HEALTHCHECK --interval=15s --timeout=3s CMD wget -qO- http://127.0.0.1:${REALTIME_PORT:-1234}/health || exit 1
+HEALTHCHECK --interval=15s --timeout=3s --start-period=10s CMD wget -qO- http://127.0.0.1:${REALTIME_PORT:-1234}/health || exit 1
 CMD ["node", "dist/main.js"]
