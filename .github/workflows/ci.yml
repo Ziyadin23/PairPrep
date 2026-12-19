@@ -22,6 +22,7 @@ env:
 jobs:
   check:
     name: Lint, typecheck, test
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     services:
       postgres:
@@ -57,6 +58,7 @@ jobs:
 
   e2e:
     name: End-to-end (Playwright)
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     services:
       postgres:
@@ -106,6 +108,7 @@ jobs:
 
   sandbox:
     name: Sandbox (real Piston)
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     services:
       postgres:
@@ -183,7 +186,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build:packages
       - name: Install Piston runtimes (python, node, java, gcc, go)
-        run: node infra/piston/install-packages.mjs "$PISTON_URL" python node java gcc go
+        run: |
+          for i in $(seq 1 30); do curl -fs "$PISTON_URL/api/v2/runtimes" >/dev/null && break; sleep 2; done
+          node infra/piston/install-packages.mjs "$PISTON_URL" python node java gcc go
       - run: pnpm --filter @pairprep/api exec vitest run test/sandbox.test.ts
       - if: failure()
         run: docker compose -f docker-compose.dev.yml logs piston
@@ -281,7 +286,9 @@ jobs:
           TOKEN_SECRET: ${{ secrets.TOKEN_SECRET }}
           RUN_CONCURRENCY: ${{ vars.RUN_CONCURRENCY }}
           RUN_QUEUE_MAX: ${{ vars.RUN_QUEUE_MAX }}
+          SUBMISSION_CASE_CONCURRENCY: ${{ vars.SUBMISSION_CASE_CONCURRENCY }}
           BACKUP_KEEP_DAYS: ${{ vars.BACKUP_KEEP_DAYS }}
+          BACKUP_INTERVAL_SECONDS: ${{ vars.BACKUP_INTERVAL_SECONDS }}
           ROOM_RETENTION_DAYS: ${{ vars.ROOM_RETENTION_DAYS }}
         run: |
           {
@@ -294,7 +301,9 @@ jobs:
               "IMAGE_TAG=$GITHUB_SHA"
             [ -n "$RUN_CONCURRENCY" ] && printf 'RUN_CONCURRENCY=%s\n' "$RUN_CONCURRENCY"
             [ -n "$RUN_QUEUE_MAX" ] && printf 'RUN_QUEUE_MAX=%s\n' "$RUN_QUEUE_MAX"
+            [ -n "$SUBMISSION_CASE_CONCURRENCY" ] && printf 'SUBMISSION_CASE_CONCURRENCY=%s\n' "$SUBMISSION_CASE_CONCURRENCY"
             [ -n "$BACKUP_KEEP_DAYS" ] && printf 'BACKUP_KEEP_DAYS=%s\n' "$BACKUP_KEEP_DAYS"
+            [ -n "$BACKUP_INTERVAL_SECONDS" ] && printf 'BACKUP_INTERVAL_SECONDS=%s\n' "$BACKUP_INTERVAL_SECONDS"
             [ -n "$ROOM_RETENTION_DAYS" ] && printf 'ROOM_RETENTION_DAYS=%s\n' "$ROOM_RETENTION_DAYS"
           } | $SSH 'umask 077 && cat > /opt/pairprep/.env'
       - name: Deploy
