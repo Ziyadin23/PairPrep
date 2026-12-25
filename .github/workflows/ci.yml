@@ -3,6 +3,8 @@ name: CI
 on:
   push:
     branches: [main]
+    # Release tags such as v0.2.0 publish images tagged 0.2.0.
+    tags: ['v*']
   pull_request:
   schedule:
     # Weekly compiled-language sandbox check (Java, C++, Go).
@@ -24,6 +26,7 @@ jobs:
     name: Lint, typecheck, test
     if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:17-alpine
@@ -60,6 +63,7 @@ jobs:
     name: End-to-end (Playwright)
     if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:17-alpine
@@ -110,6 +114,7 @@ jobs:
     name: Sandbox (real Piston)
     if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:17-alpine
@@ -153,6 +158,7 @@ jobs:
     name: Sandbox compiled languages (Java, C++, Go)
     if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:17-alpine
@@ -193,23 +199,26 @@ jobs:
       - if: failure()
         run: docker compose -f docker-compose.dev.yml logs piston
 
+  # Builds each image on a runner of its own architecture (emulated arm64 builds
+  # crash or hang). Pull requests only check that the amd64 images build. Pushes
+  # upload them as <sha>-amd64 and <sha>-arm64; `publish` then makes them available.
   images:
-    name: Build and push images
+    name: Image ${{ matrix.app }} (${{ matrix.arch }})
     needs: [check, e2e, sandbox]
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
     strategy:
       matrix:
         app: [web, api, realtime]
+        arch: ${{ fromJSON(github.event_name == 'pull_request' && '["amd64"]' || '["amd64", "arm64"]') }}
     steps:
       - uses: actions/checkout@v7
-      - uses: docker/setup-qemu-action@v3
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
       - uses: docker/setup-buildx-action@v4
       - uses: docker/login-action@v4
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -220,22 +229,54 @@ jobs:
         with:
           context: .
           file: apps/${{ matrix.app }}/Dockerfile
-          platforms: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
-          push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-          tags: |
-            ${{ env.IMAGE }}:${{ github.sha }}
-            ${{ env.IMAGE }}:latest
+          platforms: linux/${{ matrix.arch }}
+          push: ${{ github.event_name == 'push' }}
+          tags: ${{ env.IMAGE }}:${{ github.sha }}-${{ matrix.arch }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
-          cache-from: type=gha,scope=${{ matrix.app }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.app }}
+          cache-from: type=gha,scope=${{ matrix.app }}-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.app }}-${{ matrix.arch }}
+
+  # Runs only when every image has built, so `latest` never mixes versions of the
+  # web app, API and realtime server.
+  publish:
+    name: Publish images
+    needs: images
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tag the multi-architecture images
+        run: |
+          registry="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
+          for app in web api realtime; do
+            image="$registry/pairprep-$app"
+            docker buildx imagetools create -t "$image:$GITHUB_SHA" \
+              "$image:$GITHUB_SHA-amd64" "$image:$GITHUB_SHA-arm64"
+          done
+          # v0.2.0 -> 0.2.0; a push to main -> latest.
+          if [ "$GITHUB_REF_TYPE" = tag ]; then tag="${GITHUB_REF_NAME#v}"; else tag=latest; fi
+          for app in web api realtime; do
+            image="$registry/pairprep-$app"
+            docker buildx imagetools create -t "$image:$tag" "$image:$GITHUB_SHA"
+          done
 
   deploy:
     name: Deploy
-    needs: images
+    needs: publish
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     concurrency: deploy-production
     permissions:
       contents: read
@@ -284,12 +325,18 @@ jobs:
           ACME_EMAIL: ${{ secrets.ACME_EMAIL }}
           POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
           TOKEN_SECRET: ${{ secrets.TOKEN_SECRET }}
+          # Optional repository variables; the compose file has a default for each.
           RUN_CONCURRENCY: ${{ vars.RUN_CONCURRENCY }}
           RUN_QUEUE_MAX: ${{ vars.RUN_QUEUE_MAX }}
           SUBMISSION_CASE_CONCURRENCY: ${{ vars.SUBMISSION_CASE_CONCURRENCY }}
+          RUN_WORKER: ${{ vars.RUN_WORKER }}
+          ROOMS_PER_MINUTE: ${{ vars.ROOMS_PER_MINUTE }}
+          ROOM_RETENTION_DAYS: ${{ vars.ROOM_RETENTION_DAYS }}
+          MAX_ROOM_BYTES: ${{ vars.MAX_ROOM_BYTES }}
+          MAX_ROOM_CONNECTIONS: ${{ vars.MAX_ROOM_CONNECTIONS }}
+          TRUST_PROXY: ${{ vars.TRUST_PROXY }}
           BACKUP_KEEP_DAYS: ${{ vars.BACKUP_KEEP_DAYS }}
           BACKUP_INTERVAL_SECONDS: ${{ vars.BACKUP_INTERVAL_SECONDS }}
-          ROOM_RETENTION_DAYS: ${{ vars.ROOM_RETENTION_DAYS }}
         run: |
           {
             printf '%s\n' \
@@ -299,12 +346,11 @@ jobs:
               "TOKEN_SECRET=$TOKEN_SECRET" \
               "IMAGE_REGISTRY=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" \
               "IMAGE_TAG=$GITHUB_SHA"
-            [ -n "$RUN_CONCURRENCY" ] && printf 'RUN_CONCURRENCY=%s\n' "$RUN_CONCURRENCY"
-            [ -n "$RUN_QUEUE_MAX" ] && printf 'RUN_QUEUE_MAX=%s\n' "$RUN_QUEUE_MAX"
-            [ -n "$SUBMISSION_CASE_CONCURRENCY" ] && printf 'SUBMISSION_CASE_CONCURRENCY=%s\n' "$SUBMISSION_CASE_CONCURRENCY"
-            [ -n "$BACKUP_KEEP_DAYS" ] && printf 'BACKUP_KEEP_DAYS=%s\n' "$BACKUP_KEEP_DAYS"
-            [ -n "$BACKUP_INTERVAL_SECONDS" ] && printf 'BACKUP_INTERVAL_SECONDS=%s\n' "$BACKUP_INTERVAL_SECONDS"
-            [ -n "$ROOM_RETENTION_DAYS" ] && printf 'ROOM_RETENTION_DAYS=%s\n' "$ROOM_RETENTION_DAYS"
+            for name in RUN_CONCURRENCY RUN_QUEUE_MAX SUBMISSION_CASE_CONCURRENCY RUN_WORKER \
+              ROOMS_PER_MINUTE ROOM_RETENTION_DAYS MAX_ROOM_BYTES MAX_ROOM_CONNECTIONS \
+              TRUST_PROXY BACKUP_KEEP_DAYS BACKUP_INTERVAL_SECONDS; do
+              if [ -n "${!name}" ]; then printf '%s=%s\n' "$name" "${!name}"; fi
+            done
           } | $SSH 'umask 077 && cat > /opt/pairprep/.env'
       - name: Deploy
         if: steps.config.outputs.enabled == 'true'
