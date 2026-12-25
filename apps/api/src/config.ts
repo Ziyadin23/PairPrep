@@ -21,7 +21,11 @@ const envSchema = z.object({
   ROOM_RETENTION_DAYS: z.coerce.number().int().min(0).default(0),
   /** Rooms one IP address can create per minute (also the burst size). */
   ROOMS_PER_MINUTE: z.coerce.number().int().min(1).default(10),
-  /** Number of trusted reverse-proxy hops (`0`/false disables, `1`/true = 1 hop, `2` for tunnel + Caddy). */
+  /**
+   * Number of trusted reverse-proxy hops: `0`/false disables, `1`/true = Caddy, `2` = a tunnel
+   * in front of Caddy in the local setup. Use `2` only if everyone connects through the tunnel:
+   * others could then choose the address they are rate-limited by.
+   */
   TRUST_PROXY: z
     .string()
     .default('0')

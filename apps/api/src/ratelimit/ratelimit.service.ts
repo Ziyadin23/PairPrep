@@ -1,4 +1,10 @@
-import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import {
+  HttpException,
+  HttpStatus,
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { InjectRedis, type Redis } from '../common/redis';
 
 export interface BucketSpec {
@@ -55,6 +61,8 @@ return {1, 0}
 
 @Injectable()
 export class RateLimitService {
+  private readonly logger = new Logger(RateLimitService.name);
+
   constructor(@InjectRedis() private readonly redis: Redis) {}
 
   async take(buckets: BucketSpec[], cost = 1): Promise<RateLimitResult> {
@@ -69,9 +77,20 @@ export class RateLimitService {
     return { allowed: allowed === 1, retryAfterMs: wait };
   }
 
-  /** Throws 429 with a Retry-After header value if any bucket is empty. */
+  /**
+   * Throws 429 with a Retry-After header value if any bucket is empty, or 503
+   * if Redis cannot be reached: without it there is no limit to enforce.
+   */
   async enforce(buckets: BucketSpec[], cost = 1): Promise<void> {
-    const result = await this.take(buckets, cost);
+    let result: RateLimitResult;
+    try {
+      result = await this.take(buckets, cost);
+    } catch (err) {
+      this.logger.error(`Rate limit check failed: ${String(err)}`);
+      throw new ServiceUnavailableException(
+        'PairPrep is temporarily unavailable. Try again in a moment.',
+      );
+    }
     if (!result.allowed) {
       throw new RateLimitedException(Math.max(1, Math.ceil(result.retryAfterMs / 1000)));
     }

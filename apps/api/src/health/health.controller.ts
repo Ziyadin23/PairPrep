@@ -1,8 +1,18 @@
 import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
+import { withDeadline } from '../common/deadline';
 import { PrismaService } from '../common/prisma.service';
 import { InjectRedis, type Redis } from '../common/redis';
 import { PistonClient } from '../runs/piston.client';
 import { RunQueue } from '../runs/run-queue';
+
+/** Health checks must answer quickly, above all when a dependency does not. */
+const CHECK_TIMEOUT_MS = 2_500;
+
+const check = (work: Promise<unknown>): Promise<'ok' | 'down'> =>
+  withDeadline(work, CHECK_TIMEOUT_MS).then(
+    () => 'ok',
+    () => 'down',
+  );
 
 @Controller('health')
 export class HealthController {
@@ -26,16 +36,11 @@ export class HealthController {
   @Get()
   async ready() {
     const [db, redis, piston, queue] = await Promise.all([
-      this.prisma.$queryRaw`SELECT 1`.then(
-        () => 'ok',
-        () => 'down',
-      ),
-      this.redis.ping().then(
-        () => 'ok',
-        () => 'down',
-      ),
+      check(this.prisma.$queryRaw`SELECT 1`),
+      check(this.redis.ping()),
       this.piston.isHealthy().then((ok) => (ok ? 'ok' : 'down')),
-      this.queue.depth().catch(() => null),
+      // The queue's Redis client waits for a reconnect instead of failing.
+      withDeadline(this.queue.depth(), CHECK_TIMEOUT_MS).catch(() => null),
     ]);
     const body = {
       status: db === 'ok' && redis === 'ok' ? 'ok' : 'degraded',
