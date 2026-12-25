@@ -7,12 +7,13 @@ real time with live cursors, picks a language, runs the code in a sandbox, and
 works through a practice problem against a shared timer. Afterwards, the room
 can be replayed keystroke by keystroke to see how the solution was written.
 
-- No signup: the room link is the invitation; guests pick a display name.
+- No signup: the room link is the invitation; guests pick a display name. Your
+  browser remembers the last rooms you opened.
 - One shared Monaco editor per room (Yjs CRDT), with verified presence, cursors,
   selections, and customizable editor settings; survives reconnects and offline edits.
 - JavaScript, TypeScript, Python, Java, C++ and Go, run in self-hosted
   [Piston](https://github.com/engineer-man/piston) with strict limits.
-- 13 original practice problems with examples, hidden tests, interactive diff
+- 17 original practice problems with examples, hidden tests, interactive diff
   inspector, room-synced custom test cases, typed starters in all six languages,
   a server-synced timer, room chat, and an interviewer mode with private notes
   and signed hints.
@@ -81,7 +82,7 @@ The choices and installed Piston runtime versions are:
 - `python` — Python 3.12
 - `java` — Java 15 (no `record` classes)
 - `gcc` — GCC 10.2 (C++17)
-- `go` — Go 1.16 (no generics, `slices` package, or `min`/`max` builtins)
+- `go` — Go 1.16 (no generics, `any`, `slices` package, or `min`/`max` builtins)
 
 To add a language later, add it to the list and run `docker compose up -d` again.
 Compiled languages recompile per test case inside Piston; with parallel test
@@ -101,17 +102,19 @@ reach too, then copy the link.
   `cloudflared tunnel --url http://localhost:8080` prints a temporary public
   HTTPS address, or both of you can join the same [Tailscale](https://tailscale.com)
   network. Anyone who has the address can create rooms and run code on your
-  computer, so stop the tunnel when you finish.
+  computer, so stop the tunnel when you finish. If everyone, you included, uses
+  the tunnel's address, set `TRUST_PROXY=2` in `.env` so that rate limits apply
+  to each person instead of to all of you together.
 
 ### Everyday commands
 
-| To                                   | Run                                           |
-| ------------------------------------ | --------------------------------------------- |
-| Stop PairPrep                        | `docker compose stop`                         |
-| Start it again                       | `docker compose up -d`                        |
-| Update to the latest version         | `docker compose pull && docker compose up -d` |
-| See the logs                         | `docker compose logs -f`                      |
-| Delete everything, rooms and history | `docker compose down -v`                      |
+| To                                   | Run                                                                                       |
+| ------------------------------------ | ----------------------------------------------------------------------------------------- |
+| Stop PairPrep                        | `docker compose stop`                                                                     |
+| Start it again                       | `docker compose up -d`                                                                    |
+| Update to the latest version         | `git pull && docker compose pull && docker compose up -d && docker compose restart proxy` |
+| See the logs                         | `docker compose logs -f`                                                                  |
+| Delete everything, rooms and history | `docker compose down -v`                                                                  |
 
 Rooms and their history are kept in Docker volumes on your computer between
 restarts. Optional settings go in `.env` next to `docker-compose.yml`:
@@ -120,7 +123,7 @@ restarts. Optional settings go in `.env` next to `docker-compose.yml`:
 | ----------------------------- | ------- | ----------------------------------------------------------------------------- |
 | `PAIRPREP_PORT`               | `8080`  | The port PairPrep is served on.                                               |
 | `PISTON_LANGUAGES`            | all     | Runtimes to install, separated by spaces (see above).                         |
-| `PAIRPREP_VERSION`            | latest  | Image tag to run: `latest`, or a commit SHA to pin a version.                 |
+| `PAIRPREP_VERSION`            | latest  | Image tag to run: `latest`, a release such as `0.2.0`, or a commit SHA.       |
 | `ROOM_RETENTION_DAYS`         | `0`     | Prune inactive rooms older than this many days (`0` keeps rooms forever).     |
 | `SUBMISSION_CASE_CONCURRENCY` | `3`     | Max test cases run concurrently per submission after case 0 compiles cleanly. |
 
@@ -379,7 +382,8 @@ Postgres backups, health checks, uptime monitoring) and a CI/CD pipeline
 
 ## Progress
 
-Status by phase is in [docs/PROGRESS.md](docs/PROGRESS.md).
+Changes in each release are in [CHANGELOG.md](CHANGELOG.md), and status by phase is in
+[docs/PROGRESS.md](docs/PROGRESS.md).
 
 ## License
 

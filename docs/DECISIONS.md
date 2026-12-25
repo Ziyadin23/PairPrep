@@ -257,3 +257,18 @@ Each entry: the decision, the alternatives considered, and why.
 
 - **Alternatives:** run custom cases client-side by firing N sequential `POST /rooms/:id/runs` calls; keep custom tests local to one browser.
 - **Why:** firing N separate run requests from the browser burned through per-participant rate limits and bypassed the signed `TestResults` diff view. A dedicated `POST /rooms/:id/custom-tests` endpoint executes up to 10 custom cases in one queued job (with the same case-0 compile short-circuit and `SUBMISSION_CASE_CONCURRENCY` worker pool), returns an Ed25519-signed `custom-test` envelope bound to `codeSha256`, and shares the interactive diff inspector. Storing cases in a room-synced `Y.Array('customTests')` lets both participants edit edge cases together.
+
+### D51. Images build on a runner of their own architecture and are tagged together
+
+- **Alternatives:** building arm64 under QEMU on an amd64 runner (what we did before); publishing amd64 only.
+- **Why:** under QEMU, `pnpm install` crashed with an illegal instruction and then hung until the 6-hour job limit. The web image happened to build, so it became `latest` on its own and people ran a new web app against an old API and realtime server. Each image now builds on `ubuntu-24.04` and `ubuntu-24.04-arm` runners (free for public repositories) and is pushed as `<sha>-amd64` and `<sha>-arm64`. A final `publish` job, which needs all six builds, joins them into `<sha>` and then moves `latest` (or sets the version for a `v*` tag). Every job has a time limit.
+
+### D52. Unsaved edits are retried until they are stored
+
+- **Alternatives:** giving up after 10 attempts (what we did before); writing them to a local file or Redis.
+- **Why:** each Yjs update builds on earlier ones, so dropping one makes every later row for that room unusable, and a database restart can easily outlast 10 attempts. Pending updates are merged on every attempt and count towards `MAX_ROOM_BYTES`, so memory stays bounded. A room is not unloaded while it has unsaved edits. A write that gets no answer within 10 seconds counts as failed; if it succeeds after all, the update is stored twice, which Yjs ignores. Edits are dropped only when the room itself was deleted, or when the process shuts down and 12 seconds of retries fail (containers get 20 seconds to stop); browsers still hold a copy then and send it when they reconnect.
+
+### D53. Hidden tests fit in Piston's 100 KB request limit
+
+- **Alternatives:** patching Piston to accept larger requests; generating large inputs inside the sandbox from a seed.
+- **Why:** Piston parses requests with a fixed 100 KB limit that has no setting, and answers anything larger with an error. Four problems had larger hidden cases, so no solution could pass. Running a patched Piston would mean maintaining our own image, and generating inputs in the sandbox would put test data next to the code under test. Inputs are therefore limited to 64 KB as sent, which leaves room for the code. That still times out a nested Python loop over 16,000 numbers, but not every quadratic solution (faster languages, or Python built-ins such as `max` on a slice, can pass). A unit test checks the size, and the sandbox tests solve every problem in the bank against a real Piston.
