@@ -1,5 +1,6 @@
 import { Redis } from 'ioredis';
 import type { Relay, RelayHandlers } from './relay.js';
+import { withTimeout } from './timeout.js';
 
 const KIND_UPDATE = 0;
 const KIND_AWARENESS = 1;
@@ -61,12 +62,20 @@ export class RedisRelay implements Relay {
   async join(roomId: string, handlers: RelayHandlers): Promise<void> {
     this.rooms.set(roomId, handlers);
     if (this.sub.status === 'end') return;
-    await Promise.race([
-      this.sub.subscribe(channelFor(roomId)),
-      new Promise<void>((_, reject) =>
-        setTimeout(() => reject(new Error('Redis relay subscribe timed out')), 3_000),
-      ),
-    ]);
+    const channel = channelFor(roomId);
+    const subscribed = this.sub.subscribe(channel);
+    // A subscribe that was given up on may still go through once Redis is back.
+    void subscribed.then(
+      () => !this.rooms.has(roomId) && this.sub.unsubscribe(channel).catch(() => undefined),
+      () => undefined,
+    );
+    try {
+      await withTimeout(subscribed, 3_000);
+    } catch (err) {
+      // The room will not load, so nothing would ever remove these handlers.
+      if (this.rooms.get(roomId) === handlers) this.rooms.delete(roomId);
+      throw err;
+    }
   }
 
   async leave(roomId: string): Promise<void> {

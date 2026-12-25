@@ -1,7 +1,10 @@
 import { type DocStore, RoomNotFoundError } from './persistence.js';
 import { CLOSE_NOT_FOUND } from './protocol.js';
 import type { Relay } from './relay.js';
-import { Room } from './room.js';
+import { Room, type StoreTimeouts } from './room.js';
+
+/** How often an empty room is checked again while its last edits are still being stored. */
+const UNSAVED_RECHECK_MS = 1_000;
 
 export interface RegistryOptions {
   flushIntervalMs: number;
@@ -9,6 +12,7 @@ export interface RegistryOptions {
   maxRoomBytes: number;
   maxRoomConnections?: number;
   roomIdleMs: number;
+  timeouts?: StoreTimeouts;
   log: (message: string) => void;
 }
 
@@ -42,6 +46,7 @@ export class RoomRegistry {
         compactThreshold: this.options.compactThreshold,
         maxRoomBytes: this.options.maxRoomBytes,
         maxConnections: this.options.maxRoomConnections,
+        timeouts: this.options.timeouts,
         onEmpty: (r) => this.scheduleUnload(r),
         log: this.options.log,
       },
@@ -74,11 +79,11 @@ export class RoomRegistry {
     await Promise.all(this.closing.values());
   }
 
-  private scheduleUnload(room: Room): void {
+  private scheduleUnload(room: Room, delayMs = this.options.roomIdleMs): void {
     this.cancelIdle(room.id);
     this.idleTimers.set(
       room.id,
-      setTimeout(() => this.unload(room), this.options.roomIdleMs),
+      setTimeout(() => this.unload(room), delayMs),
     );
   }
 
@@ -92,6 +97,11 @@ export class RoomRegistry {
     this.cancelIdle(room.id);
     if (!force && room.connectionCount > 0) return;
     if (this.rooms.get(room.id) !== room) return;
+    if (!force && room.hasUnsavedUpdates) {
+      // The database is slow or down. The room keeps retrying; unload it after that.
+      this.scheduleUnload(room, Math.max(this.options.roomIdleMs, UNSAVED_RECHECK_MS));
+      return;
+    }
     this.rooms.delete(room.id);
     const done: Promise<void> = room
       .destroy()

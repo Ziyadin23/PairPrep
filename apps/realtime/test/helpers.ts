@@ -5,6 +5,7 @@ import { WebsocketProvider } from 'y-websocket';
 import * as Y from 'yjs';
 import type { RealtimeConfig } from '../src/config.js';
 import type { Relay } from '../src/relay.js';
+import type { StoreTimeouts } from '../src/room.js';
 import { type RealtimeServer, startRealtimeServer } from '../src/server.js';
 
 export const SECRET = 'realtime-test-secret-0123456789';
@@ -22,9 +23,9 @@ export function createPrisma(): PrismaClient {
 
 export async function startServer(
   prisma: PrismaClient,
-  overrides: Partial<ServerConfig> & { relay?: Relay } = {},
+  overrides: Partial<ServerConfig> & { relay?: Relay; timeouts?: StoreTimeouts } = {},
 ): Promise<TestServer> {
-  const { relay, ...config } = overrides;
+  const { relay, timeouts, ...config } = overrides;
   const server = await startRealtimeServer({
     config: {
       REALTIME_PORT: 0,
@@ -37,6 +38,7 @@ export async function startServer(
     } satisfies Partial<RealtimeConfig>,
     prisma,
     relay,
+    timeouts,
     log: () => undefined,
   });
   return { server, url: `ws://localhost:${server.port}/rooms` };
