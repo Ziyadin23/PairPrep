@@ -6,12 +6,14 @@
 import {
   LIMITS,
   type ProblemDetail,
+  type ProblemSummary,
   type RunResult,
   type SubmissionResult,
 } from '@pairprep/shared';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { resetState, startApp, type TestContext } from './helpers';
+import { PYTHON_SOLUTIONS } from './solutions';
 
 const enabled = process.env.SANDBOX_TESTS === '1';
 const compiledEnabled = enabled && process.env.SANDBOX_COMPILED === '1';
@@ -207,43 +209,42 @@ describe.skipIf(!enabled)('sandbox (real Piston)', () => {
     });
   });
 
-  it('solves previously broken problems (edit-steps and turn-the-grid) in Python', async () => {
-    const cases: Array<{ slug: string; placeholder: string; body: string }> = [
-      {
-        slug: 'edit-steps',
-        placeholder: '    # Write your solution here\n    pass',
-        body: [
-          '    prev = list(range(len(target) + 1))',
-          '    for i, a in enumerate(source, 1):',
-          '        cur = [i]',
-          '        for j, b in enumerate(target, 1):',
-          '            cur.append(min(prev[j - 1] + (a != b), prev[j] + 1, cur[j - 1] + 1))',
-          '        prev = cur',
-          '    return prev[-1]',
-        ].join('\n'),
-      },
-      {
-        slug: 'turn-the-grid',
-        placeholder: '    # Write your solution here\n    pass',
-        body: '    n = len(grid)\n    return [[grid[n - 1 - c][r] for c in range(n)] for r in range(n)]',
-      },
-    ];
-    for (const tc of cases) {
-      const problem = (await request(ctx.server).get(`/problems/${tc.slug}`)).body as ProblemDetail;
-      const code = problem.starterCode.python!.replace(tc.placeholder, tc.body);
-      const room = await request(ctx.server).post('/rooms').send({});
+  it('accepts a correct Python solution to every problem in the bank', async () => {
+    const list = (await request(ctx.server).get('/problems')).body as ProblemSummary[];
+    const slugs = list.map((p) => p.slug);
+    expect(Object.keys(PYTHON_SOLUTIONS).sort()).toEqual([...slugs].sort());
+
+    const failures: Record<string, unknown> = {};
+    const solve = async (roomPath: string, slug: string) => {
+      const problem = (await request(ctx.server).get(`/problems/${slug}`)).body as ProblemDetail;
+      const code = problem.starterCode.python!.replace(
+        '    # Write your solution here\n    pass',
+        PYTHON_SOLUTIONS[slug]!.slice(1),
+      );
+      // Runs are limited per participant, so each problem gets its own.
       const join = await request(ctx.server)
-        .post(`/rooms/${room.body.room.id}/join`)
+        .post(`${roomPath}/join`)
         .send({ displayName: 'Tester' });
       const res = await request(ctx.server)
-        .post(`/rooms/${room.body.room.id}/submissions`)
+        .post(`${roomPath}/submissions`)
         .set('authorization', `Bearer ${join.body.token}`)
-        .send({ language: 'python', code, problemSlug: tc.slug });
+        .send({ language: 'python', code, problemSlug: slug });
       const result = res.body as SubmissionResult;
-      expect(result.cases.filter((c) => !c.passed)).toEqual([]);
-      expect(result.passed).toBe(result.total);
-    }
-  }, 60_000);
+      if (res.status !== 200 || result.passed !== result.total) {
+        failures[slug] = result.cases?.filter((c) => !c.passed) ?? res.body;
+      }
+    };
+    // Two at a time, so that the time limits stay meaningful, each in its own room,
+    // because runs are also limited per room.
+    const worker = async () => {
+      const room = await request(ctx.server).post('/rooms').send({});
+      for (let slug = slugs.shift(); slug; slug = slugs.shift()) {
+        await solve(`/rooms/${room.body.room.id}`, slug);
+      }
+    };
+    await Promise.all([worker(), worker()]);
+    expect(failures).toEqual({});
+  }, 120_000);
 
   describe.skipIf(!compiledEnabled)('compiled languages (Java, C++, Go)', () => {
     it('runs hello world in Java, C++, and Go and reports C++ compile errors', async () => {

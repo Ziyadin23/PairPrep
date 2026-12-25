@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { PROBLEMS } from './bank';
 import { SigningService } from '../common/signing.service';
 import type { AppConfig } from '../config';
+import { PISTON_MAX_REQUEST_BYTES } from '../runs/piston';
 import { ProblemsService } from './problems.service';
 import { starterCode } from './starter';
 
@@ -12,9 +13,9 @@ const service = new ProblemsService(
 const ROOM = 'AbCdEfGhIjKlMnOpQrSt_-';
 
 describe('problem bank', () => {
-  it('has between 10 and 15 problems with unique slugs', () => {
+  it('has between 10 and 20 problems with unique slugs', () => {
     expect(PROBLEMS.length).toBeGreaterThanOrEqual(10);
-    expect(PROBLEMS.length).toBeLessThanOrEqual(15);
+    expect(PROBLEMS.length).toBeLessThanOrEqual(20);
     expect(new Set(PROBLEMS.map((p) => p.slug)).size).toBe(PROBLEMS.length);
   });
 
@@ -38,9 +39,16 @@ describe('problem bank', () => {
       expect(JSON.stringify(problem.hidden())).toBe(JSON.stringify(problem.hidden()));
     });
 
-    it('keeps every test input under 1 MB and expected output under the 64 KB cap', () => {
+    it('keeps every test input within what the runner accepts, with room for the code', () => {
       for (const c of service.testCases(problem.slug)) {
-        expect(c.input.length).toBeLessThan(1_000_000);
+        expect(utf8Length(JSON.stringify(c.input))).toBeLessThan(
+          PISTON_MAX_REQUEST_BYTES - 36 * 1024,
+        );
+      }
+    });
+
+    it('keeps every expected output under the 64 KB cap', () => {
+      for (const c of service.testCases(problem.slug)) {
         // Check both compact JSON and Python's default spaced json.dumps output.
         const compactBytes = utf8Length(c.expected) + 1;
         const spacedBytes = utf8Length(c.expected.replace(/,/g, ', ').replace(/:/g, ': ')) + 1;

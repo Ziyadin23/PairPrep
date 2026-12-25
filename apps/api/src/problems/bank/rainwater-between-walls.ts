@@ -33,7 +33,7 @@ Return the total units of water held.`,
   params: [{ name: 'heights', type: 'int[]' }],
   returns: 'int',
   outputFormat: 'A single integer.',
-  constraints: ['1 ≤ heights.length ≤ 10^5', '0 ≤ heights[i] ≤ 10^4'],
+  constraints: ['1 ≤ heights.length ≤ 2 · 10^4', '0 ≤ heights[i] ≤ 10^4'],
   examples: [
     {
       args: [[3, 0, 2, 0, 4]],
@@ -52,7 +52,7 @@ Return the total units of water held.`,
       [r.array(50, 0, 10)],
       [Array.from({ length: 1000 }, (_, i) => Math.abs(500 - i))],
       [r.array(10_000, 0, 10_000)],
-      [r.array(100_000, 0, 10_000)],
+      [r.array(16_000, 0, 999)],
     ];
   },
   reference: reference as ProblemDefinition['reference'],

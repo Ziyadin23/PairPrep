@@ -33,7 +33,7 @@ Return \`true\` if there is an order in which every task can finish, or \`false\
   ],
   returns: 'bool',
   outputFormat: '`true` or `false`.',
-  constraints: ['1 ≤ n ≤ 10^4', '0 ≤ dependencies.length ≤ 5 · 10^4', '0 ≤ a, b < n and a ≠ b'],
+  constraints: ['1 ≤ n ≤ 2 · 10^3', '0 ≤ dependencies.length ≤ 5 · 10^3', '0 ≤ a, b < n and a ≠ b'],
   examples: [
     {
       args: [
@@ -96,8 +96,8 @@ Return \`true\` if there is an order in which every task can finish, or \`false\
       ],
       [50, acyclic(50, 120)],
       [50, withCycle(50, 120)],
-      [10_000, acyclic(10_000, 50_000)],
-      [10_000, withCycle(10_000, 49_000)],
+      [2_000, acyclic(2_000, 5_000)],
+      [2_000, withCycle(2_000, 4_900)],
     ];
   },
   reference: reference as ProblemDefinition['reference'],
