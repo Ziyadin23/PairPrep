@@ -3,6 +3,7 @@
 import { type ChatMessage, LIMITS, participantTextColor } from '@pairprep/shared';
 import { useEffect, useRef, useState } from 'react';
 import type * as Y from 'yjs';
+import { readChat } from '@/lib/chat';
 import { randomId } from '@/lib/id';
 import { serverNow } from '@/lib/serverClock';
 import { useYArray } from '@/lib/yhooks';
@@ -25,11 +26,7 @@ export function ChatPanel({
   chat: Y.Array<ChatMessage>;
   me: { name: string; color: string };
 }) {
-  const rawMessages = useYArray(chat);
-  const messages = rawMessages.filter(
-    (m): m is ChatMessage =>
-      !!m && typeof m === 'object' && typeof m.text === 'string' && typeof m.name === 'string',
-  );
+  const messages = readChat(useYArray(chat));
   const [draft, setDraft] = useState('');
   const list = useRef<HTMLOListElement>(null);
   const stickToBottom = useRef(true);

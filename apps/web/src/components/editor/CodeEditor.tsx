@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as Y from 'yjs';
 import type { CollabSession } from '@/lib/collab';
 import type { EditorPrefs } from '@/lib/editorPrefs';
+import { isApplePlatform } from '@/lib/platform';
 import type { monaco as MonacoNamespace } from './monaco';
 
 type Monaco = typeof MonacoNamespace;
@@ -103,9 +104,14 @@ export function CodeEditor({
         editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyZ, () => {
           if (!editor.getOption(monaco.editor.EditorOption.readOnly)) undoManager.undo();
         });
-        editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyZ, () => {
+        const redo = () => {
           if (!editor.getOption(monaco.editor.EditorOption.readOnly)) undoManager.redo();
-        });
+        };
+        editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyZ, redo);
+        // The usual redo shortcut on Windows and Linux. On a Mac, Cmd+Y belongs to the browser.
+        if (!isApplePlatform()) {
+          editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyY, redo);
+        }
         editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => onRunRef.current?.());
         editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.Enter, () =>
           onRunTestsRef.current?.(),

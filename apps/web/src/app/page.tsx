@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { CreateRoomForm } from '@/components/landing/CreateRoomForm';
 import { CursorDemo } from '@/components/landing/CursorDemo';
 import { JoinByLink } from '@/components/landing/JoinByLink';
+import { RecentRooms } from '@/components/landing/RecentRooms';
 import { ThemeToggle } from '@/components/ThemeToggle';
 
 const STEPS = [
@@ -26,7 +27,7 @@ export default function HomePage() {
 
       <main className="flex flex-1 flex-col">
         <section className="grid items-center gap-12 py-10 lg:grid-cols-[1fr_1.05fr] lg:py-16">
-          <div className="flex max-w-xl flex-col gap-8">
+          <div className="flex min-w-0 max-w-xl flex-col gap-8">
             <div className="flex flex-col gap-5">
               <h1 className="text-[2.6rem] leading-[1.05] font-bold tracking-[-0.02em] text-balance sm:text-[3.4rem]">
                 Practice coding interviews in one shared editor.
@@ -37,6 +38,7 @@ export default function HomePage() {
               </p>
             </div>
             <CreateRoomForm />
+            <RecentRooms />
             <div className="border-t border-board-edge pt-6">
               <JoinByLink />
             </div>

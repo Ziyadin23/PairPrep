@@ -147,6 +147,8 @@ function Player({
   // Keyboard playback shortcuts: Space to play/pause, Left/Right arrows to step.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Leave browser shortcuts such as Alt+Left (back) alone.
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return;
       if (e.code === 'Space') {
@@ -254,7 +256,7 @@ function Player({
                     >
                       {m.name}
                     </span>{' '}
-                    <span className="break-words">{m.text}</span>
+                    <span className="break-words whitespace-pre-wrap">{m.text}</span>
                   </li>
                 ))}
               </ol>

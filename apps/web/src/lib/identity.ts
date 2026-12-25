@@ -1,11 +1,14 @@
-import type { JoinRoomResponse } from '@pairprep/shared';
+import { isRoomId, type JoinRoomResponse, type RoomInfo } from '@pairprep/shared';
 import { serverNow } from './serverClock';
 
 /**
  * Everything PairPrep remembers about you lives in this browser's localStorage:
- * your display name, host keys for rooms you created, and your current tokens.
+ * your display name, host keys for rooms you created, your current tokens, and
+ * the rooms you opened last.
  */
 const NAME_KEY = 'pairprep:name';
+const RECENT_KEY = 'pairprep:recent';
+const MAX_RECENT_ROOMS = 5;
 const hostKeyKey = (roomId: string) => `pairprep:host:${roomId}`;
 const sessionKey = (roomId: string) => `pairprep:session:${roomId}`;
 
@@ -81,4 +84,45 @@ export function setSession(roomId: string, session: JoinRoomResponse): void {
 
 export function clearSession(roomId: string): void {
   safeRemove(sessionKey(roomId));
+}
+
+export interface RecentRoom {
+  id: string;
+  name: string;
+  /** When this browser last opened the room (ms since the epoch, local clock). */
+  openedAt: number;
+}
+
+const isRecentRoom = (value: unknown): value is RecentRoom => {
+  const r = value as Partial<RecentRoom> | null;
+  return (
+    !!r &&
+    typeof r.id === 'string' &&
+    isRoomId(r.id) &&
+    typeof r.name === 'string' &&
+    typeof r.openedAt === 'number'
+  );
+};
+
+/** The rooms opened last in this browser, newest first. */
+export function getRecentRooms(): RecentRoom[] {
+  try {
+    const saved: unknown = JSON.parse(safeGet(RECENT_KEY) ?? '[]');
+    return Array.isArray(saved) ? saved.filter(isRecentRoom) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function rememberRoom({ id, name }: Pick<RoomInfo, 'id' | 'name'>): void {
+  const others = getRecentRooms().filter((r) => r.id !== id);
+  const rooms = [{ id, name, openedAt: Date.now() }, ...others].slice(0, MAX_RECENT_ROOMS);
+  safeSet(RECENT_KEY, JSON.stringify(rooms));
+}
+
+/** Takes a room off the list. The room itself, and your host key for it, stay. */
+export function forgetRoom(roomId: string): void {
+  const rooms = getRecentRooms();
+  const kept = rooms.filter((r) => r.id !== roomId);
+  if (kept.length !== rooms.length) safeSet(RECENT_KEY, JSON.stringify(kept));
 }

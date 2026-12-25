@@ -55,3 +55,51 @@ test('copying an invite link on localhost explains that it only works on this co
   await expect(note).toBeVisible();
   await expect(note).toContainText('This link only works on this computer.');
 });
+
+test('the landing page lists rooms opened in this browser', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Create a room' })).toBeVisible();
+  await expect(page.getByText('Your recent rooms')).toHaveCount(0);
+
+  await page.getByLabel('Your name').fill('Ada');
+  await page.getByLabel('Room name (optional)').fill('Friday practice');
+  await page.getByRole('button', { name: 'Create room' }).click();
+  await expect(page.getByTestId('room-name')).toHaveText('Friday practice');
+  const roomUrl = page.url();
+
+  // Going back from the landing page keeps the host role.
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Friday practice' }).click();
+  await expect(page).toHaveURL(roomUrl);
+  await expect(page.getByText('host', { exact: true })).toBeVisible();
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Remove Friday practice from this list' }).press('Enter');
+  await expect(page.getByText('The list is empty.')).toBeVisible();
+  // Keyboard users stay where they were instead of jumping to the top of the page.
+  await expect(page.getByRole('region', { name: 'Your recent rooms' })).toBeFocused();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Create a room' })).toBeVisible();
+  await expect(page.getByText('Your recent rooms')).toHaveCount(0);
+});
+
+test('a long room name does not widen the landing page on a phone', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 360, height: 740 } });
+  const page = await context.newPage();
+  await page.goto('/');
+  await page.evaluate(() =>
+    localStorage.setItem(
+      'pairprep:recent',
+      JSON.stringify([
+        { id: 'A'.repeat(22), name: 'Long room name '.repeat(5), openedAt: Date.now() },
+      ]),
+    ),
+  );
+  await page.reload();
+  await expect(page.getByText('Your recent rooms')).toBeVisible();
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBe(0);
+  await context.close();
+});

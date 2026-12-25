@@ -79,4 +79,36 @@ describe('minimalEdit', () => {
     expect(minimalEdit('same', 'same')).toEqual({ start: 4, end: 4, text: '' });
     expect(minimalEdit('', 'new')).toEqual({ start: 0, end: 0, text: 'new' });
   });
+
+  it('never splits an emoji', () => {
+    const apply = (before: string, after: string) => {
+      const { start, end, text } = minimalEdit(before, after);
+      for (const part of [before.slice(0, start), before.slice(end), text]) {
+        // Throws if the text contains half a character.
+        expect(() => encodeURIComponent(part)).not.toThrow();
+      }
+      return before.slice(0, start) + text + before.slice(end);
+    };
+    // These emoji share one half of their two-part encoding with the next.
+    const texts = ['', 'a😀b', 'a😁b', '😀', '😀😀', '😀😁', '😁😀', '🐀', '😀🐀', 'a😀😁b', 'ab'];
+    for (const before of texts) {
+      for (const after of texts) expect(apply(before, after)).toBe(after);
+    }
+  });
+});
+
+describe('a room with malformed shared data', () => {
+  it('leaves out what cannot be shown', () => {
+    const entries = record([
+      (d) => d.getArray<unknown>('chat').push([null, 7, { text: 1 }]),
+      (d) =>
+        d.getArray<unknown>('chat').push([{ id: 'm1', name: 'Ada', text: 'hi', color: '#000' }]),
+      (d) => d.getMap('meta').set('problemSlug', { not: 'a string' }),
+      (d) => d.getMap('meta').set('language', 5),
+    ]);
+    const frame = new ReplayTimeline(entries).frameAt(entries.length);
+    expect(frame.chat.map((m) => m.text)).toEqual(['hi']);
+    expect(frame.problemSlug).toBeUndefined();
+    expect(frame.language).toBeUndefined();
+  });
 });
