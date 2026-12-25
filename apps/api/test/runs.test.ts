@@ -1,6 +1,7 @@
 import { createPublicKey, verify } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { RunQueue } from '../src/runs/run-queue';
 import { okResponse, startFakePiston } from './fake-piston';
 import { resetState, startApp, type TestContext } from './helpers';
 
@@ -178,6 +179,28 @@ describe('POST /rooms/:id/runs', () => {
     const statuses = await Promise.all(pending);
     expect(statuses.slice(0, 5)).toEqual([200, 200, 200, 200, 200]);
     expect(statuses[5]).toBe(503);
+  });
+
+  it('does not run a job after its request gave up waiting', async () => {
+    const queue = ctx.app.get(RunQueue);
+    const original = queue.waitTimeoutMs;
+    piston.setHandler(async () => {
+      await sleep(900);
+      return okResponse('slow\n');
+    });
+    const roomId = await newRoom();
+    const token = await join(roomId);
+    try {
+      queue.waitTimeoutMs = 300;
+      // Two jobs occupy the workers, so the third is still waiting when it times out.
+      const results = await Promise.all([1, 2, 3].map(() => run(roomId, token)));
+      expect(results.map((r) => r.status)).toEqual([504, 504, 504]);
+      await sleep(1_200);
+      expect(piston.state.requests).toHaveLength(2);
+      expect(await queue.depth()).toEqual({ waiting: 0, active: 0 });
+    } finally {
+      queue.waitTimeoutMs = original;
+    }
   });
 
   it('reports an internal error if the runner fails', async () => {

@@ -6,6 +6,7 @@ import {
   buildPistonRequest,
   type ExecuteRequest,
   mapPistonResponse,
+  PISTON_MAX_REQUEST_BYTES,
   type PistonResponse,
 } from './piston';
 
@@ -28,12 +29,16 @@ export class PistonClient {
       if ('error' in stripped) return compileError(stripped.error);
       req = { ...req, language: 'javascript', code: stripped.code };
     }
+    const request = JSON.stringify(buildPistonRequest(req));
+    if (Buffer.byteLength(request) > PISTON_MAX_REQUEST_BYTES) {
+      return internalError('The code and its input are too large to run together.');
+    }
     let res: Response;
     try {
       res = await fetch(`${this.config.PISTON_URL}/api/v2/execute`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(buildPistonRequest(req)),
+        body: request,
         signal: AbortSignal.timeout(PISTON_HTTP_TIMEOUT_MS),
       });
     } catch (err) {

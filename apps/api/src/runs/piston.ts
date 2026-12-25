@@ -33,6 +33,9 @@ export interface ExecuteRequest {
   stdin?: string;
 }
 
+/** Piston refuses larger requests (code and stdin together, as JSON). It has no setting for this. */
+export const PISTON_MAX_REQUEST_BYTES = 100 * 1024;
+
 /** Noise Piston appends to stderr when it kills a process for too much output. */
 const SANDBOX_NOISE = /^Sandbox keeper received fatal signal \d+\n?/gm;
 

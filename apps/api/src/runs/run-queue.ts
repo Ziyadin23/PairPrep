@@ -14,6 +14,7 @@ import type {
   SubmissionResult,
 } from '@pairprep/shared';
 import { Queue, QueueEvents, Worker } from 'bullmq';
+import { withDeadline } from '../common/deadline';
 import { createQueueRedis, type Redis } from '../common/redis';
 import { APP_CONFIG, type AppConfig } from '../config';
 import { RunExecutor } from './run-executor';
@@ -28,9 +29,6 @@ export type RunJobResult<J extends RunJob> = J extends { kind: 'run' }
   : SubmissionResult;
 
 const QUEUE_NAME = 'runs';
-/** How long a request waits for its job, queue time included. */
-const WAIT_TIMEOUT_MS = 90_000;
-
 /**
  * Bounded-concurrency queue for code execution. Requests wait for their own
  * job; the worker runs at most RUN_CONCURRENCY jobs at once per API instance.
@@ -42,6 +40,10 @@ export class RunQueue implements OnModuleInit, OnModuleDestroy {
   private events!: QueueEvents;
   private worker?: Worker<RunJob>;
   private readonly connections: Redis[] = [];
+  /** How long a request waits for its job, queue time included. */
+  waitTimeoutMs = 90_000;
+  /** How long shutdown waits for running jobs. Containers get 10 s before they are killed. */
+  closeTimeoutMs = 8_000;
 
   constructor(
     @Inject(APP_CONFIG) private readonly config: AppConfig,
@@ -70,11 +72,19 @@ export class RunQueue implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleDestroy(): Promise<void> {
-    await this.worker?.close();
-    await this.events?.close();
-    await this.queue?.close();
+    const closeQueue = async () => {
+      await this.worker?.close();
+      await this.events?.close();
+      await this.queue?.close();
+    };
+    // While Redis is unreachable, BullMQ and `quit` would wait for it to come back.
+    await withDeadline(closeQueue(), this.closeTimeoutMs).catch((err) =>
+      this.logger.warn(`Run queue did not close cleanly: ${String(err)}`),
+    );
     // BullMQ treats externally supplied ioredis instances as shared and does not close them.
-    await Promise.all(this.connections.map((c) => c.quit().catch(() => c.disconnect())));
+    await Promise.all(
+      this.connections.map((c) => withDeadline(c.quit(), 1_000).catch(() => c.disconnect())),
+    );
     this.connections.length = 0;
   }
 
@@ -89,9 +99,13 @@ export class RunQueue implements OnModuleInit, OnModuleDestroy {
       removeOnFail: { age: 60, count: 50 },
     });
     try {
-      return (await added.waitUntilFinished(this.events, WAIT_TIMEOUT_MS)) as RunJobResult<J>;
+      return (await added.waitUntilFinished(this.events, this.waitTimeoutMs)) as RunJobResult<J>;
     } catch (err) {
       if (String(err).includes('timed out')) {
+        // Nobody is waiting for the result any more, so don't spend runner time on it.
+        // (This fails if the job has already started; then it just finishes.) Not awaited:
+        // without Redis it would only settle once the connection is back.
+        void added.remove().catch(() => undefined);
         throw new GatewayTimeoutException('The run waited too long in the queue. Try again.');
       }
       throw err;

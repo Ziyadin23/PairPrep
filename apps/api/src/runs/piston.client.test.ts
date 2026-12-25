@@ -37,6 +37,18 @@ describe('PistonClient with TypeScript', () => {
 });
 
 describe('PistonClient errors', () => {
+  it('says so when the code and input together are too large for Piston', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    const result = await client.execute({
+      language: 'python',
+      // Within our own 64 KB limit, but every newline takes two bytes in JSON.
+      code: '\n'.repeat(60 * 1024),
+    });
+    expect(result.status).toBe('INTERNAL_ERROR');
+    expect(result.stderr).toMatch(/too large/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('says when a language runtime is not installed yet', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({ message: 'go-* runtime is unknown' }), { status: 400 }),
