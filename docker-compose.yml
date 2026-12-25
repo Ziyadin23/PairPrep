@@ -124,7 +124,8 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U pairprep']
+      # Over TCP: during first-time setup Postgres answers on its socket only.
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U pairprep']
       interval: 5s
       retries: 20
 
@@ -147,7 +148,12 @@ services:
     image: ghcr.io/engineer-man/piston:latest
     privileged: true
     healthcheck:
-      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:2000/api/v2/runtimes >/dev/null || exit 1']
+      # With Node, because the image has neither wget nor curl.
+      test:
+        - CMD
+        - node
+        - -e
+        - "require('http').get('http://127.0.0.1:2000/api/v2/runtimes', (res) => process.exit(res.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"
       interval: 15s
       timeout: 3s
       retries: 10

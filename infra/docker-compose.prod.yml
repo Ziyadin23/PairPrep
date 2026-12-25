@@ -9,6 +9,11 @@ x-restart: &restart
     driver: json-file
     options: { max-size: '10m', max-file: '5' }
 
+# Set by deploy.sh, so that a changed Caddyfile or backup.sh recreates these containers.
+x-config-hash: &config-hash
+  labels:
+    pairprep.config-hash: ${CONFIG_HASH:-}
+
 x-hardened: &hardened
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]
@@ -17,7 +22,7 @@ x-db-url: &db-url postgresql://pairprep:${POSTGRES_PASSWORD:?set POSTGRES_PASSWO
 
 services:
   caddy:
-    <<: *restart
+    <<: [*restart, *config-hash]
     image: docker.io/library/caddy:2-alpine
     ports:
       - '80:80'
@@ -48,7 +53,9 @@ services:
       RUN_CONCURRENCY: ${RUN_CONCURRENCY:-4}
       RUN_QUEUE_MAX: ${RUN_QUEUE_MAX:-50}
       SUBMISSION_CASE_CONCURRENCY: ${SUBMISSION_CASE_CONCURRENCY:-3}
-      ROOM_RETENTION_DAYS: ${ROOM_RETENTION_DAYS:-30}
+      ROOM_RETENTION_DAYS: ${ROOM_RETENTION_DAYS:-0}
+      RUN_WORKER: ${RUN_WORKER:-1}
+      ROOMS_PER_MINUTE: ${ROOMS_PER_MINUTE:-10}
       TRUST_PROXY: ${TRUST_PROXY:-1}
     networks: [default, sandbox]
     depends_on:
@@ -63,6 +70,7 @@ services:
       REDIS_URL: redis://redis:6379
       TOKEN_SECRET: ${TOKEN_SECRET}
       MAX_ROOM_BYTES: ${MAX_ROOM_BYTES:-16777216}
+      MAX_ROOM_CONNECTIONS: ${MAX_ROOM_CONNECTIONS:-50}
     stop_grace_period: 20s
     depends_on:
       migrate: { condition: service_completed_successfully }
@@ -94,7 +102,8 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U pairprep']
+      # Over TCP: during first-time setup Postgres answers on its socket only.
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U pairprep']
       interval: 5s
       retries: 20
 
@@ -126,7 +135,12 @@ services:
     image: ghcr.io/engineer-man/piston:latest
     privileged: true
     healthcheck:
-      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:2000/api/v2/runtimes >/dev/null || exit 1']
+      # With Node, because the image has neither wget nor curl.
+      test:
+        - CMD
+        - node
+        - -e
+        - "require('http').get('http://127.0.0.1:2000/api/v2/runtimes', (res) => process.exit(res.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"
       interval: 15s
       timeout: 3s
       retries: 10
@@ -150,7 +164,7 @@ services:
     networks: [sandbox]
 
   backup:
-    <<: *restart
+    <<: [*restart, *config-hash]
     image: docker.io/library/postgres:17-alpine
     entrypoint: ['/bin/sh', '/backup.sh']
     environment:

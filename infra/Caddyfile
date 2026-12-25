@@ -29,6 +29,7 @@
 		reverse_proxy realtime:1234 {
 			lb_policy query room
 			health_uri /health
+			health_interval 5s
 		}
 	}
 

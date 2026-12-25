@@ -11,6 +11,8 @@
  * Dependency-free, so it also runs inside the API container:
  *   docker compose exec -T api node --input-type=module - http://piston:2000 < install-packages.mjs
  */
+import { once } from 'node:events';
+
 const PACKAGES = [
   ['node', '20.11.1'],
   ['python', '3.12.0'],
@@ -19,7 +21,8 @@ const PACKAGES = [
   ['go', '1.16.2'],
 ];
 
-const INSTALL_TIMEOUT_MS = 180_000;
+/** Per language. GCC alone is a 720 MB download. */
+const INSTALL_TIMEOUT_MS = 20 * 60_000;
 const VALID_NAMES = PACKAGES.map(([lang]) => lang);
 
 const [url = process.env.PISTON_URL ?? 'http://localhost:2000', ...args] = process.argv.slice(2);
@@ -51,6 +54,20 @@ async function waitForPiston() {
   }
 }
 
+/** Piston answers once the language is installed. `fetch` would give up after 5 minutes. */
+async function install(language, version) {
+  const { request } = await import(url.startsWith('https:') ? 'node:https' : 'node:http');
+  const req = request(`${url}/api/v2/packages`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    signal: AbortSignal.timeout(INSTALL_TIMEOUT_MS),
+  });
+  req.end(JSON.stringify({ language, version }));
+  const [res] = await once(req, 'response');
+  const body = (await res.toArray()).join('');
+  if (res.statusCode !== 200) throw new Error(`Piston answered ${res.statusCode}: ${body}`);
+}
+
 const installed = await waitForPiston();
 const failed = [];
 for (const [language, version] of PACKAGES) {
@@ -64,22 +81,12 @@ for (const [language, version] of PACKAGES) {
   }
   process.stdout.write(`${language} ${version}: installing... `);
   try {
-    const res = await fetch(`${url}/api/v2/packages`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ language, version }),
-      signal: AbortSignal.timeout(INSTALL_TIMEOUT_MS),
-    });
-    if (!res.ok) {
-      console.log('failed');
-      console.error(await res.text());
-      failed.push(language);
-      continue;
-    }
+    await install(language, version);
     console.log('done');
   } catch (err) {
     console.log('failed');
-    console.error(String(err));
+    const timedOut = err.name === 'AbortError';
+    console.error(timedOut ? `Not done after ${INSTALL_TIMEOUT_MS / 60_000} minutes` : String(err));
     failed.push(language);
   }
 }

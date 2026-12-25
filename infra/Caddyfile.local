@@ -18,9 +18,12 @@
 		-Server
 	}
 
-	# REST API, without the /api prefix.
+	# REST API, without the /api prefix. Caddy would drop the client address a tunnel
+	# reports; keeping it, with the sender's own address last, lets TRUST_PROXY=2 use it.
 	handle_path /api/* {
-		reverse_proxy api:4000
+		reverse_proxy api:4000 {
+			header_up X-Forwarded-For "{header.X-Forwarded-For}, {remote_host}"
+		}
 	}
 
 	# Realtime WebSockets.

@@ -16,7 +16,8 @@ services:
       - postgres-data:/var/lib/postgresql/data
       - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro,z
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U pairprep']
+      # Over TCP: during first-time setup Postgres answers on its socket only.
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U pairprep']
       interval: 5s
       timeout: 3s
       retries: 10
