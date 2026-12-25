@@ -74,6 +74,8 @@
   - **Frontend performance, accessibility & workspace UX:** fixed awareness re-render cascade and replay memory leaks, WCAG AA contrast across light/dark themes (`ThemeToggle`), drag-resizable persisted panes (`SplitHandle`), Monaco editor settings popover, mobile drawers with `Escape`/close buttons and mobile bottom tabs, loopback invite-link warning, copy/download code, unread chat badge, and React error boundaries.
   - **Typed harnesses & test workflow:** self-contained typed JSON-line starter harnesses for Java 15, C++ (GCC 10.2), and Go 1.16 (all verified against real Piston), bounded parallel test execution (`SUBMISSION_CASE_CONCURRENCY=3`, case 0 serial preflight), interactive per-case diff inspector (`TestResults`), and room-synced custom test cases (`POST /rooms/:id/custom-tests` + `CustomTestsPanel`).
 
+- **0.2.0:** see [CHANGELOG.md](../CHANGELOG.md). Native multi-architecture image builds published together (D51), edits kept through database outages (D52), recovery from expired sessions and Redis outages, recent rooms, and four new problems.
+
 ## Next
 
 - Optional: host it on a server (`docs/DEPLOY.md`). Needs a server address, SSH access and a domain; then set the repository homepage, set `SITE_URL`, and uncomment the `schedule:` trigger in `.github/workflows/uptime.yml`.
@@ -81,3 +83,4 @@
 ## Known issues
 
 - Local Piston on rootless Podman needs the overlay in `infra/piston/` (no `cpuset` controller).
+- `pnpm audit` reports `cron-parser` (through BullMQ 5; fixed only in BullMQ 6) and `deepmerge-ts` (through the Prisma CLI). Neither is reachable: PairPrep schedules no cron jobs, and the CLI only runs migrations.

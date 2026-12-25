@@ -27,13 +27,17 @@ Server (/opt/pairprep): caddy → web, api, realtime ─ postgres, redis, piston
    ssh-keygen -t ed25519 -f pairprep_deploy -N '' -C pairprep-deploy
    ```
 
-2. **Prepare the server** (as root). This installs Docker, opens the firewall,
-   creates the `deploy` user with that key, and creates `/opt/pairprep`:
+2. **Prepare the server**, from the same folder on your machine. This installs
+   Docker, opens the firewall, creates the `deploy` user with that key, and
+   creates `/opt/pairprep`:
 
    ```bash
-   curl -fsSL https://raw.githubusercontent.com/Ziyadin23/PairPrep/main/infra/deploy/bootstrap-server.sh \
-     | bash -s -- "$(cat pairprep_deploy.pub)"
+   ssh root@203.0.113.10 "curl -fsSL https://raw.githubusercontent.com/Ziyadin23/PairPrep/main/infra/deploy/bootstrap-server.sh \
+     | bash -s -- '$(cat pairprep_deploy.pub)'"
    ```
+
+   If you log in as a user with `sudo` instead of root (`ubuntu` on EC2), use
+   `sudo bash` in place of `bash`.
 
 3. **Add the deploy secrets** to the repository:
 
@@ -54,12 +58,15 @@ Server (/opt/pairprep): caddy → web, api, realtime ─ postgres, redis, piston
 4. **Deploy:** push to `main`, or re-run the latest CI run. The `deploy` job:
    - copies `docker-compose.prod.yml`, `Caddyfile` and the scripts to `/opt/pairprep`;
    - writes `/opt/pairprep/.env` from the secrets and optional repository variables
-     (`RUN_CONCURRENCY`, `RUN_QUEUE_MAX`, `SUBMISSION_CASE_CONCURRENCY`,
-     `BACKUP_KEEP_DAYS`, `BACKUP_INTERVAL_SECONDS`, `ROOM_RETENTION_DAYS`),
+     (`RUN_CONCURRENCY`, `RUN_QUEUE_MAX`, `SUBMISSION_CASE_CONCURRENCY`, `RUN_WORKER`,
+     `ROOMS_PER_MINUTE`, `ROOM_RETENTION_DAYS`, `MAX_ROOM_BYTES`, `MAX_ROOM_CONNECTIONS`,
+     `TRUST_PROXY`, `BACKUP_KEEP_DAYS`, `BACKUP_INTERVAL_SECONDS`),
      mode 600, never committed (note: hand edits to `/opt/pairprep/.env` are
      overwritten on the next CI deploy — set tuning knobs as GitHub Actions
      variables instead);
-   - pulls the images for the commit, runs database migrations, and restarts the stack;
+   - pulls the images for the commit, runs database migrations while the old version
+     keeps running, and then restarts the stack. If the pull, the Caddyfile check or a
+     migration fails, the job fails and the old version stays up;
    - installs Piston's language runtimes on the first deploy. Piston joins the
      outbound network only for that install and is otherwise cut off;
    - checks `https://$DOMAIN/api/health` and `https://$DOMAIN/ws/health`.
@@ -83,12 +90,35 @@ docker compose -f docker-compose.prod.yml logs -f api   # logs (rotated, 5 × 10
 IMAGE_TAG=<sha> ./deploy.sh                             # roll back or forward to a commit
 ```
 
+**Versions.** `deploy.sh` deploys `IMAGE_TAG` if you set it as above, otherwise the
+one in `.env`, otherwise `latest`. It does not change `.env`, so after a rollback set
+`IMAGE_TAG` there too; otherwise a plain `docker compose up -d` returns to the version
+in `.env`. The server keeps the three newest releases and the one last replaced.
+Older PairPrep images are removed after each deploy.
+
+**When a migration fails.** The old version keeps running, but Prisma refuses to
+migrate again (error `P3009`), which blocks every later deploy, including a rollback.
+Find the migration's name in the deploy output. Postgres undoes a failed migration as
+a whole, unless it manages its own transactions or uses statements such as
+`CREATE INDEX CONCURRENTLY`; in that case undo its changes by hand first. Then mark
+it as rolled back:
+
+```bash
+docker compose -f docker-compose.prod.yml run --rm --no-deps migrate \
+  node migrate/node_modules/prisma/build/index.js migrate resolve \
+  --rolled-back <migration-name> --schema migrate/prisma/schema.prisma
+```
+
+Now deploy a fixed version, or an earlier one with `IMAGE_TAG=<sha> ./deploy.sh`.
+
 **Health checks.** `GET /api/health` reports Postgres, Redis and Piston.
 `GET /ws/health` reports the realtime server's rooms and connections. Images
 also define Docker `HEALTHCHECK`s, and every service restarts unless stopped.
 
 **Backups.** The `backup` service writes a compressed `pg_dump` to
 `/opt/pairprep/backups/` every 24 hours and keeps 14 days (`BACKUP_KEEP_DAYS`).
+After a failed backup it tries again in 5 minutes. Both backup settings must be whole
+numbers above 0; otherwise `backup` stops with an error in its log and makes no backups.
 Copy them off the server too, for example with a nightly
 `rclone copy /opt/pairprep/backups remote:pairprep-backups`.
 
@@ -105,6 +135,19 @@ docker compose -f docker-compose.prod.yml start api realtime
 as `realtime`) and list both upstreams in the Caddyfile's `/ws/*` block. Caddy
 hashes on the room, and instances relay through Redis (see
 [LOAD_TEST.md](./LOAD_TEST.md)).
+
+## Releasing a version
+
+Every push to `main` that passes CI publishes `latest` and a tag with the commit SHA. To publish a
+numbered version, set it in the `package.json` files, describe it in
+[CHANGELOG.md](../CHANGELOG.md), merge, and tag the merge commit:
+
+```bash
+git tag v0.2.0 && git push origin v0.2.0   # publishes the images as 0.2.0
+```
+
+Images are tagged only after all of them have built for both architectures.
+Tags ending in `-amd64` and `-arm64` are the parts each image is assembled from.
 
 ## Manual deploy (without CI)
 
