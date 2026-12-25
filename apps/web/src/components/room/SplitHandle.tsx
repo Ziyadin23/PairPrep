@@ -1,47 +1,62 @@
 'use client';
 
 import { useRef } from 'react';
+import { clamp } from '@/lib/layout';
 
 /**
- * Accessible pointer- and keyboard-draggable split pane divider.
- * Double-click resets the pane to its default size.
+ * Accessible pointer- and keyboard-draggable split pane divider for the pane
+ * before it (left or above), or after it with `reverse`. Double-click resets it.
  */
 export function SplitHandle({
   orientation,
   label,
-  onDelta,
+  value,
+  min,
+  max,
+  reverse = false,
+  pixelsPerUnit = () => 1,
+  onResize,
   onReset,
   className = '',
 }: {
   /** 'vertical' divides left/right panes; 'horizontal' divides top/bottom panes. */
   orientation: 'vertical' | 'horizontal';
   label: string;
-  /** Signed pixel delta along the drag axis. */
-  onDelta: (delta: number) => void;
+  /** The pane's current size and its limits, in pixels unless `pixelsPerUnit` says otherwise. */
+  value: number;
+  min: number;
+  max: number;
+  reverse?: boolean;
+  pixelsPerUnit?: () => number;
+  onResize: (value: number) => void;
   onReset: () => void;
   className?: string;
 }) {
-  const lastPos = useRef<number | null>(null);
+  // Sizes follow from where the drag began, so the divider stays under the pointer
+  // even after the pointer went past a limit and came back.
+  const drag = useRef<{ position: number; value: number } | null>(null);
+  const isVertical = orientation === 'vertical';
+
+  const resizeBy = (from: number, pixels: number) => {
+    const units = (reverse ? -pixels : pixels) / pixelsPerUnit();
+    onResize(clamp(from + units, min, max));
+  };
 
   function onPointerDown(event: React.PointerEvent<HTMLDivElement>) {
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
-    lastPos.current = orientation === 'vertical' ? event.clientX : event.clientY;
+    drag.current = { position: isVertical ? event.clientX : event.clientY, value };
   }
 
   function onPointerMove(event: React.PointerEvent<HTMLDivElement>) {
-    if (lastPos.current === null) return;
-    const pos = orientation === 'vertical' ? event.clientX : event.clientY;
-    const delta = pos - lastPos.current;
-    if (delta !== 0) {
-      lastPos.current = pos;
-      onDelta(delta);
-    }
+    if (!drag.current) return;
+    const position = isVertical ? event.clientX : event.clientY;
+    resizeBy(drag.current.value, position - drag.current.position);
   }
 
   function onPointerUp(event: React.PointerEvent<HTMLDivElement>) {
-    if (lastPos.current === null) return;
-    lastPos.current = null;
+    if (!drag.current) return;
+    drag.current = null;
     try {
       event.currentTarget.releasePointerCapture(event.pointerId);
     } catch {
@@ -51,30 +66,17 @@ export function SplitHandle({
 
   function onKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
     const step = event.shiftKey ? 64 : 24;
-    if (orientation === 'vertical') {
-      if (event.key === 'ArrowLeft') {
-        event.preventDefault();
-        onDelta(-step);
-      } else if (event.key === 'ArrowRight') {
-        event.preventDefault();
-        onDelta(step);
-      }
-    } else {
-      if (event.key === 'ArrowUp') {
-        event.preventDefault();
-        onDelta(-step);
-      } else if (event.key === 'ArrowDown') {
-        event.preventDefault();
-        onDelta(step);
-      }
-    }
     if (event.key === 'Home') {
       event.preventDefault();
       onReset();
+    } else if (event.key === (isVertical ? 'ArrowLeft' : 'ArrowUp')) {
+      event.preventDefault();
+      resizeBy(value, -step);
+    } else if (event.key === (isVertical ? 'ArrowRight' : 'ArrowDown')) {
+      event.preventDefault();
+      resizeBy(value, step);
     }
   }
-
-  const isVertical = orientation === 'vertical';
 
   return (
     <div
@@ -82,6 +84,9 @@ export function SplitHandle({
       tabIndex={0}
       aria-orientation={orientation}
       aria-label={label}
+      aria-valuenow={Math.round(value)}
+      aria-valuemin={min}
+      aria-valuemax={max}
       title="Drag to resize, double-click to reset"
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}

@@ -17,7 +17,17 @@ import { PanelErrorBoundary } from '@/components/PanelErrorBoundary';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { api, ApiError } from '@/lib/api';
 import type { CollabSession, RoomCloseReason } from '@/lib/collab';
+import { type CustomTestEntry, readCustomTests } from '@/lib/customTests';
 import { useEditorPrefs } from '@/lib/editorPrefs';
+import {
+  DEFAULT_LAYOUT,
+  fitPanels,
+  type LayoutSizes,
+  loadLayout,
+  PANEL_LIMITS,
+  saveLayout,
+} from '@/lib/layout';
+import { isApplePlatform } from '@/lib/platform';
 import { useCollab } from '@/lib/useCollab';
 import { useHostNotes } from '@/lib/useHostNotes';
 import { useProblem, useProblemList } from '@/lib/useProblem';
@@ -28,7 +38,7 @@ import { Button } from '../ui';
 import { ChatPanel } from './ChatPanel';
 import { ConnectionBadge } from './ConnectionBadge';
 import { CopyLinkButton } from './CopyLinkButton';
-import { type CustomTestEntry, CustomTestsPanel } from './CustomTestsPanel';
+import { CustomTestsPanel } from './CustomTestsPanel';
 import { EditorSettingsPopover } from './EditorSettingsPopover';
 import { FullRoomView } from './FullRoomView';
 import { InterviewerPanel } from './InterviewerPanel';
@@ -41,42 +51,14 @@ import { SplitHandle } from './SplitHandle';
 import { StdinBox } from './StdinBox';
 import { Timer } from './Timer';
 
-const LAYOUT_KEY = 'pairprep:layout';
-const DEFAULT_LAYOUT = { problemWidth: 380, sideWidth: 320, editorRatio: 0.64 };
-
-interface LayoutSizes {
-  problemWidth: number;
-  sideWidth: number;
-  editorRatio: number;
-}
-
-function loadLayout(): LayoutSizes {
-  if (typeof window === 'undefined') return DEFAULT_LAYOUT;
-  try {
-    const raw = window.localStorage.getItem(LAYOUT_KEY);
-    if (!raw) return DEFAULT_LAYOUT;
-    const parsed = JSON.parse(raw) as Partial<LayoutSizes>;
-    return {
-      problemWidth: clamp(parsed.problemWidth ?? DEFAULT_LAYOUT.problemWidth, 260, 560),
-      sideWidth: clamp(parsed.sideWidth ?? DEFAULT_LAYOUT.sideWidth, 260, 480),
-      editorRatio: clamp(parsed.editorRatio ?? DEFAULT_LAYOUT.editorRatio, 0.25, 0.8),
-    };
-  } catch {
-    return DEFAULT_LAYOUT;
-  }
-}
-
-function saveLayout(layout: LayoutSizes): void {
-  try {
-    window.localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
-  } catch {
-    // Ignore storage errors.
-  }
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : min;
-}
+/** What the banner says when the server closes the connection ('full' has its own view). */
+const CLOSE_MESSAGES: Record<Exclude<RoomCloseReason, 'full'>, string> = {
+  'not-found':
+    'This room is no longer available on the server. Your local edits remain visible below.',
+  'rate-limited': 'Sync paused because too many updates were sent in a short time.',
+  unavailable: 'The sync server is temporarily unavailable. Reconnecting…',
+  busy: 'This room has reached its limit of connections. You will join when someone leaves.',
+};
 
 export function RoomWorkspace(props: RoomSession) {
   const { collab, closeReason, retry } = useCollab(props.room.id, props.session, props.rejoin);
@@ -104,10 +86,21 @@ function useWideScreen(): boolean {
   return wide;
 }
 
+function useWindowWidth(): number {
+  const [width, setWidth] = useState(1440);
+  useEffect(() => {
+    const measure = () => setWidth(window.innerWidth);
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, []);
+  return width;
+}
+
 function useIsMac(): boolean {
   const [isMac, setIsMac] = useState(false);
   useEffect(() => {
-    setIsMac(/mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent));
+    setIsMac(isApplePlatform());
   }, []);
   return isMac;
 }
@@ -147,7 +140,7 @@ function Workspace({
   const chat = collab.doc.getArray<ChatMessage>('chat');
   const chatMessages = useYArray(chat);
   const customTests = collab.doc.getArray<CustomTestEntry>('customTests');
-  const customTestEntries = useYArray(customTests);
+  const customTestEntries = readCustomTests(useYArray(customTests));
 
   const wide = useWideScreen();
   const [showProblem, setShowProblem] = useState(true);
@@ -156,6 +149,7 @@ function Workspace({
   const [bottomTab, setBottomTab] = useState<'output' | 'stdin' | 'custom'>('output');
   const [inputMode, setInputMode] = useState<'stdin' | 'custom'>('stdin');
   const [layout, setLayout] = useState<LayoutSizes>(DEFAULT_LAYOUT);
+  const panels = fitPanels(layout, useWindowWidth(), { problem: showProblem, side: showSide });
   const [pendingStarter, setPendingStarter] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const mainColumnRef = useRef<HTMLDivElement>(null);
@@ -368,13 +362,7 @@ function Workspace({
           className="flex flex-wrap items-center justify-between gap-2 border-b border-marker-red/30 bg-marker-red/10 px-4 py-2 text-sm text-ink"
           data-testid="connection-banner"
         >
-          <span>
-            {closeReason === 'not-found'
-              ? 'This room is no longer available on the server. Your local edits remain visible below.'
-              : closeReason === 'rate-limited'
-                ? 'Sync paused because too many updates were sent in a short time.'
-                : 'The sync server is temporarily unavailable. Reconnecting…'}
-          </span>
+          <span>{CLOSE_MESSAGES[closeReason]}</span>
           {closeReason === 'rate-limited' && (
             <Button variant="secondary" className="h-7 px-2.5 text-xs" onClick={retryConnection}>
               Reconnect
@@ -426,7 +414,7 @@ function Workspace({
           <>
             <div
               className="absolute inset-y-0 left-0 z-20 w-[min(380px,90vw)] shadow-xl lg:static lg:z-auto lg:shrink-0 lg:shadow-none"
-              style={wide ? { width: layout.problemWidth } : undefined}
+              style={wide ? { width: panels.problemWidth } : undefined}
             >
               <PanelErrorBoundary name="problem">
                 <ProblemPanel
@@ -450,11 +438,10 @@ function Workspace({
               <SplitHandle
                 orientation="vertical"
                 label="Resize problem panel"
-                onDelta={(d) =>
-                  updateLayout((l) => ({
-                    ...l,
-                    problemWidth: clamp(l.problemWidth + d, 260, 560),
-                  }))
+                value={panels.problemWidth}
+                {...PANEL_LIMITS.problemWidth}
+                onResize={(problemWidth) =>
+                  updateLayout((l) => ({ ...l, ...panels, problemWidth }))
                 }
                 onReset={() =>
                   updateLayout((l) => ({ ...l, problemWidth: DEFAULT_LAYOUT.problemWidth }))
@@ -548,14 +535,12 @@ function Workspace({
             <SplitHandle
               orientation="horizontal"
               label="Resize editor and output panes"
-              onDelta={(d) => {
-                const total = mainColumnRef.current?.clientHeight ?? 600;
-                if (total <= 0) return;
-                updateLayout((l) => ({
-                  ...l,
-                  editorRatio: clamp(l.editorRatio + d / total, 0.25, 0.8),
-                }));
-              }}
+              // In percent of the column's height.
+              value={layout.editorRatio * 100}
+              min={PANEL_LIMITS.editorRatio.min * 100}
+              max={PANEL_LIMITS.editorRatio.max * 100}
+              pixelsPerUnit={() => (mainColumnRef.current?.clientHeight || 600) / 100}
+              onResize={(percent) => updateLayout((l) => ({ ...l, editorRatio: percent / 100 }))}
               onReset={() =>
                 updateLayout((l) => ({ ...l, editorRatio: DEFAULT_LAYOUT.editorRatio }))
               }
@@ -664,7 +649,7 @@ function Workspace({
                   </div>
                   <div className="min-h-0 flex-1">
                     {inputMode === 'custom' ? (
-                      <PanelErrorBoundary name="custom tests">
+                      <PanelErrorBoundary key="custom" name="custom tests">
                         <CustomTestsPanel
                           customTests={customTests}
                           examples={problem?.examples}
@@ -673,7 +658,7 @@ function Workspace({
                         />
                       </PanelErrorBoundary>
                     ) : (
-                      <PanelErrorBoundary name="stdin">
+                      <PanelErrorBoundary key="stdin" name="stdin">
                         <StdinBox meta={collab.meta} />
                       </PanelErrorBoundary>
                     )}
@@ -708,18 +693,16 @@ function Workspace({
               <SplitHandle
                 orientation="vertical"
                 label="Resize chat and interviewer panel"
-                onDelta={(d) =>
-                  updateLayout((l) => ({
-                    ...l,
-                    sideWidth: clamp(l.sideWidth - d, 260, 480),
-                  }))
-                }
+                reverse
+                value={panels.sideWidth}
+                {...PANEL_LIMITS.sideWidth}
+                onResize={(sideWidth) => updateLayout((l) => ({ ...l, ...panels, sideWidth }))}
                 onReset={() => updateLayout((l) => ({ ...l, sideWidth: DEFAULT_LAYOUT.sideWidth }))}
               />
             )}
             <aside
               className="absolute inset-y-0 right-0 z-20 flex w-[min(320px,90vw)] flex-col border-l border-board-edge bg-board shadow-xl lg:static lg:z-auto lg:shrink-0 lg:shadow-none"
-              style={wide ? { width: layout.sideWidth } : undefined}
+              style={wide ? { width: panels.sideWidth } : undefined}
               aria-label={isHost ? 'Chat and interviewer tools' : 'Chat'}
             >
               <div className="flex items-center border-b border-board-edge">

@@ -4,6 +4,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from './api';
 import { NotesSaver, type SaveState } from './notesSaver';
 
+/**
+ * Savers that were stopped with text the server had not confirmed, by room. The
+ * workspace closes while someone picks a new name, and their notes must survive that.
+ */
+const unfinished = new Map<string, NotesSaver>();
+
 export interface HostNotes {
   /** null until loaded (kept null if initial load fails so existing server notes aren't clobbered). */
   content: string | null;
@@ -30,6 +36,9 @@ export function useHostNotes(
   const [loadError, setLoadError] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const saver = useRef<NotesSaver | null>(null);
+  const loaded = useRef(false);
+  // The saver outlives a token, so that text the old token could not save is not lost.
+  const tokenRef = useRef(token);
   const onUnauthorizedRef = useRef(onUnauthorized);
   useEffect(() => {
     onUnauthorizedRef.current = onUnauthorized;
@@ -39,7 +48,7 @@ export function useHostNotes(
     if (!enabled) return;
     let active = true;
     const s = new NotesSaver(
-      (text, { keepalive }) => api.saveNotes(roomId, token, text, { keepalive }),
+      (text, { keepalive }) => api.saveNotes(roomId, tokenRef.current, text, { keepalive }),
       (next) => active && setState(next),
       700,
       (err) => {
@@ -47,17 +56,23 @@ export function useHostNotes(
       },
     );
     saver.current = s;
+    loaded.current = false;
     setContent(null);
     setState('idle');
     setLoadError(false);
 
     const load = () => {
       setLoadError(false);
-      api.getNotes(roomId, token).then(
+      api.getNotes(roomId, tokenRef.current).then(
         (n) => {
           if (!active) return;
+          loaded.current = true;
           setLoadError(false);
-          if (!s.pending) setContent(n.content);
+          if (s.pending) return;
+          const unsaved = unfinished.get(roomId)?.unsaved ?? null;
+          unfinished.delete(roomId);
+          setContent(unsaved ?? n.content);
+          if (unsaved !== null) s.change(unsaved);
         },
         (err: unknown) => {
           if (!active) return;
@@ -80,9 +95,18 @@ export function useHostNotes(
       window.removeEventListener('pagehide', onHide);
       window.removeEventListener('online', onOnline);
       s.stop();
+      if (s.unsaved !== null) unfinished.set(roomId, s);
       if (saver.current === s) saver.current = null;
     };
-  }, [roomId, token, enabled, loadAttempt]);
+  }, [roomId, enabled, loadAttempt]);
+
+  // With a new token, send what the old one could not save, or load what it could not load.
+  useEffect(() => {
+    if (tokenRef.current === token) return;
+    tokenRef.current = token;
+    if (loaded.current) saver.current?.flush();
+    else setLoadAttempt((n) => n + 1);
+  }, [token]);
 
   const change = useCallback((next: string) => {
     setContent(next);

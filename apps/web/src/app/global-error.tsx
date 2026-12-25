@@ -1,6 +1,9 @@
 'use client';
 
-export default function GlobalError({ reset }: { error: Error; reset: () => void }) {
+// This page replaces the root layout, styles included.
+import './globals.css';
+
+export default function GlobalError() {
   return (
     <html lang="en">
       <body className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-board px-6 text-center text-ink">
@@ -10,7 +13,7 @@ export default function GlobalError({ reset }: { error: Error; reset: () => void
         </p>
         <button
           type="button"
-          onClick={reset}
+          onClick={() => window.location.reload()}
           className="rounded-md bg-marker-blue px-4 py-2 text-sm font-semibold text-white"
         >
           Reload

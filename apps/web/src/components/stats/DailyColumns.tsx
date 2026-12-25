@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { formatCount, formatDay, niceMax } from '@/lib/chart';
 
 const WIDTH = 320;
@@ -13,7 +13,8 @@ const MAX_BAR = 24;
 
 /**
  * One metric over the last 30 days as columns. Single series, so no legend:
- * the title says what is plotted. Each column's band is hover- and keyboard-accessible.
+ * the title says what is plotted. Hover a column, or Tab to the chart and use the
+ * arrow keys, to read a day.
  */
 export function DailyColumns({
   title,
@@ -28,6 +29,9 @@ export function DailyColumns({
   aggregate?: 'sum' | 'max';
 }) {
   const [hover, setHover] = useState<number | null>(null);
+  /** The column Tab goes to: the one read last, at first today. */
+  const [current, setCurrent] = useState(values.length - 1);
+  const columns = useRef<(SVGGElement | null)[]>([]);
   if (values.length === 0 || days.length === 0) {
     return (
       <figure className="flex flex-col gap-2 rounded-xl border border-board-edge bg-surface p-4">
@@ -49,6 +53,18 @@ export function DailyColumns({
       ? `Highest: ${formatCount(Math.max(...values, 0))}`
       : `${formatCount(total)} in 30 days`;
 
+  function onKeyDown(event: React.KeyboardEvent, index: number) {
+    const target = {
+      ArrowLeft: index - 1,
+      ArrowRight: index + 1,
+      Home: 0,
+      End: values.length - 1,
+    }[event.key];
+    if (target === undefined) return;
+    event.preventDefault();
+    columns.current[target]?.focus();
+  }
+
   const tooltipLeftPct =
     hover !== null ? Math.min(Math.max(((LEFT + (hover + 0.5) * band) / WIDTH) * 100, 18), 82) : 50;
 
@@ -62,7 +78,7 @@ export function DailyColumns({
         <svg
           viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
           className="w-full"
-          role="img"
+          role="group"
           aria-label={`${title} per day for the last 30 days. ${summary}.`}
           onMouseLeave={() => setHover(null)}
         >
@@ -106,11 +122,18 @@ export function DailyColumns({
             return (
               <g
                 key={day}
-                tabIndex={0}
-                role="graphics-symbol"
+                ref={(el) => {
+                  columns.current[i] = el;
+                }}
+                tabIndex={i === Math.min(current, values.length - 1) ? 0 : -1}
+                role="img"
                 aria-label={`${formatDay(day)}: ${formatCount(v)}`}
                 onMouseEnter={() => setHover(i)}
-                onFocus={() => setHover(i)}
+                onFocus={() => {
+                  setHover(i);
+                  setCurrent(i);
+                }}
+                onKeyDown={(e) => onKeyDown(e, i)}
                 onBlur={() => setHover((cur) => (cur === i ? null : cur))}
               >
                 <rect x={LEFT + i * band} y={TOP} width={band} height={plotH} fill="transparent" />
@@ -128,7 +151,7 @@ export function DailyColumns({
             {formatDay(days[0]!)}
           </text>
           <text x={WIDTH} y={HEIGHT - 4} textAnchor="end" className="fill-ink-faint text-[9px]">
-            Today
+            Today (UTC)
           </text>
         </svg>
         {hover !== null && days[hover] && (

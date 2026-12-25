@@ -40,6 +40,8 @@ export function ReplayEditor({ text, language }: { text: string; language: strin
           padding: { top: 14, bottom: 14 },
           ariaLabel: 'Replayed code',
         });
+        // Windows would use CRLF, which shifts the positions of every edit.
+        editor.getModel()?.setEOL(monaco.editor.EndOfLineSequence.LF);
         void document.fonts?.ready.then(() => {
           if (!disposed) monaco.editor.remeasureFonts();
         });

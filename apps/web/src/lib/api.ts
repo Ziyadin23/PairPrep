@@ -64,6 +64,8 @@ export const api = {
     apiFetch<JoinRoomResponse>(`/rooms/${id}/join`, {
       method: 'POST',
       body: JSON.stringify({ displayName, hostKey }),
+      // Rejoining waits for this answer, so it must not hang.
+      signal: AbortSignal.timeout(15_000),
     }),
   run: (roomId: string, token: string, body: RunInput) =>
     apiFetch<SignedRunResult>(`/rooms/${roomId}/runs`, {

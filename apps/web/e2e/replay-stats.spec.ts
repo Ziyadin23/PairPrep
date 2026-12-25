@@ -32,6 +32,11 @@ test('replay steps through how the code was written', async ({ browser }) => {
   await replay.getByTestId('replay-scrubber').fill('1');
   await expect(lines).not.toHaveText('first second third');
 
+  // The browser's own Back shortcut is not a replay shortcut.
+  await replay.getByTestId('replay-scrubber').blur();
+  await replay.keyboard.press('Alt+ArrowLeft');
+  await expect(replay.getByTestId('replay-scrubber')).toHaveValue('1');
+
   // Play at 16× back to the end.
   await replay.getByRole('button', { name: '16×' }).click();
   await replay.getByTestId('replay-toggle').click();
@@ -57,7 +62,20 @@ test('the stats page shows anonymous counts', async ({ browser }) => {
   await expect(tiles).toContainText('Rooms created');
   const roomsTile = tiles.locator('div', { hasText: 'Rooms created' });
   await expect(roomsTile.locator('dd')).not.toHaveText('0');
-  await expect(page.getByRole('img', { name: /Rooms created per day/ })).toBeVisible();
+  const chart = page.getByRole('group', { name: /Rooms created per day/ });
+  await expect(chart).toBeVisible();
+
+  // One Tab stop per chart; the arrow keys move between days.
+  await expect(chart.locator('[tabindex="0"]')).toHaveCount(1);
+  await chart.locator('[tabindex="0"]').focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(chart.getByRole('img').nth(28)).toBeFocused();
+
+  // A failed refresh keeps the numbers that are already there.
+  await page.route('**/analytics/summary', (route) => route.fulfill({ status: 500, json: {} }));
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Request failed' })).toBeVisible();
+  await expect(tiles).toContainText('Rooms created');
 
   await page.getByRole('button', { name: 'Show as table' }).click();
   await expect(page.getByRole('table')).toBeVisible();

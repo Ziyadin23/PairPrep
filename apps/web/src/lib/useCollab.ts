@@ -48,12 +48,11 @@ export function useCollab(
       onUnauthorized: () => onUnauthorizedRef.current(),
       onCloseReason: (reason) => setCloseReason(reason),
     });
-    const onStatus = ({ status }: { status: string }) => {
-      if (status === 'connected') {
-        setCloseReason((prev) => (prev === 'full' ? prev : null));
-      }
+    // Not on 'connected': the server accepts a connection before it can turn it away.
+    const onSync = (synced: boolean) => {
+      if (synced) setCloseReason((prev) => (prev === 'full' ? prev : null));
     };
-    c.provider.on('status', onStatus);
+    c.provider.on('sync', onSync);
     currentRef.current = c;
     lastAppliedRef.current = {
       token: initial.token,
@@ -61,7 +60,7 @@ export function useCollab(
     };
     setCollab(c);
     return () => {
-      c.provider.off('status', onStatus);
+      c.provider.off('sync', onSync);
       currentRef.current = null;
       lastAppliedRef.current = null;
       c.destroy();

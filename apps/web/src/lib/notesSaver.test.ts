@@ -130,4 +130,19 @@ describe('NotesSaver', () => {
     vi.advanceTimersByTime(60_000);
     expect(calls).toHaveLength(2);
   });
+
+  it('still knows the unsaved text after it was stopped', async () => {
+    saver.change('first');
+    vi.advanceTimersByTime(700);
+    expect(saver.unsaved).toBe('first');
+    calls[0]!.done.resolve();
+    await vi.runAllTimersAsync();
+    expect(saver.unsaved).toBeNull();
+
+    saver.change('last words');
+    saver.stop();
+    calls[1]!.done.reject(Object.assign(new Error('Unauthorized'), { status: 401 }));
+    await vi.runAllTimersAsync();
+    expect(saver.unsaved).toBe('last words');
+  });
 });

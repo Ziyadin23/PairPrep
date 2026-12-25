@@ -13,6 +13,7 @@ export function EditorSettingsPopover({
 }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -20,7 +21,9 @@ export function EditorSettingsPopover({
       if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key !== 'Escape') return;
+      setOpen(false);
+      buttonRef.current?.focus();
     };
     window.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('keydown', onKey);
@@ -33,6 +36,7 @@ export function EditorSettingsPopover({
   return (
     <div ref={rootRef} className="relative">
       <button
+        ref={buttonRef}
         type="button"
         aria-expanded={open}
         aria-haspopup="dialog"
@@ -52,7 +56,7 @@ export function EditorSettingsPopover({
         <div
           role="dialog"
           aria-label="Editor settings"
-          className="absolute top-full right-0 z-30 mt-1.5 flex w-64 flex-col gap-3 rounded-lg border border-panel-line bg-panel-raised p-3 text-xs text-slate-200 shadow-xl"
+          className="absolute top-full left-0 z-30 md:right-0 md:left-auto mt-1.5 flex w-64 flex-col gap-3 rounded-lg border border-panel-line bg-panel-raised p-3 text-xs text-slate-200 shadow-xl"
           data-testid="editor-settings-popover"
         >
           <div className="flex items-center justify-between gap-2">

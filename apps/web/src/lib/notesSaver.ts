@@ -21,6 +21,8 @@ export class NotesSaver {
   private failures = 0;
   /** Text not yet stored on the server, or null when everything is stored. */
   private unsent: string | null = null;
+  /** Text of the request in flight. */
+  private sending: string | null = null;
 
   constructor(
     private readonly save: (content: string, options: { keepalive: boolean }) => Promise<unknown>,
@@ -32,6 +34,11 @@ export class NotesSaver {
   /** True while some text has not been stored yet. */
   get pending(): boolean {
     return this.unsent !== null || this.inFlight;
+  }
+
+  /** The newest text the server has not confirmed, or null. Still valid after `stop`. */
+  get unsaved(): string | null {
+    return this.unsent ?? this.sending;
   }
 
   change(content: string): void {
@@ -57,6 +64,7 @@ export class NotesSaver {
     if (this.inFlight || this.unsent === null) return;
     const content = this.unsent;
     this.unsent = null;
+    this.sending = content;
     this.inFlight = true;
     this.save(content, { keepalive }).then(
       () => this.finish(true, content),
@@ -76,6 +84,7 @@ export class NotesSaver {
 
   private finish(ok: boolean, sent: string, err?: unknown): void {
     this.inFlight = false;
+    this.sending = null;
     if (ok) {
       this.failures = 0;
       if (this.unsent !== null) {
@@ -88,7 +97,10 @@ export class NotesSaver {
     }
 
     this.onError?.(err);
-    if (this.stopped) return;
+    if (this.stopped) {
+      this.unsent ??= sent;
+      return;
+    }
 
     if (this.unsent !== null) {
       // Newer text arrived while this request failed: try saving the newest text now.

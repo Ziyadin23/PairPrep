@@ -58,17 +58,20 @@ export function StatsDashboard() {
           </p>
         </div>
 
-        {error ? (
+        {error && (
           <div role="alert" className="flex items-center gap-3">
             <p className="text-marker-red">{error}</p>
             <Button variant="secondary" className="h-8 text-xs" onClick={load}>
               Retry
             </Button>
           </div>
-        ) : !summary ? (
-          <p className="text-ink-soft" role="status">
-            Loading…
-          </p>
+        )}
+        {!summary ? (
+          !error && (
+            <p className="text-ink-soft" role="status">
+              Loading…
+            </p>
+          )
         ) : (
           <>
             <dl

@@ -13,7 +13,7 @@ export interface PresenceUser {
   role: Role;
 }
 
-export type RoomCloseReason = 'full' | 'not-found' | 'rate-limited' | 'unavailable';
+export type RoomCloseReason = 'full' | 'not-found' | 'rate-limited' | 'unavailable' | 'busy';
 
 export interface CollabSession {
   doc: Y.Doc;
@@ -33,6 +33,8 @@ export interface CollabSession {
 /** Close codes sent by the realtime server. */
 const CLOSE_RATE_LIMITED = 1008;
 const CLOSE_UNAVAILABLE = 1011;
+/** The room already has as many connections as it allows. */
+const CLOSE_BUSY = 1013;
 const CLOSE_UNAUTHORIZED = 4401;
 const CLOSE_NOT_FOUND = 4404;
 const CLOSE_ROOM_FULL = 4413;
@@ -84,6 +86,9 @@ export function createCollabSession(options: {
       options.onCloseReason?.('rate-limited');
     } else if (code === CLOSE_UNAVAILABLE) {
       options.onCloseReason?.('unavailable');
+    } else if (code === CLOSE_BUSY) {
+      // The provider keeps trying, so the person gets in when someone leaves.
+      options.onCloseReason?.('busy');
     }
   });
 
