@@ -19,6 +19,7 @@ import {
   MESSAGE_AWARENESS,
 } from './protocol.js';
 import type { Relay } from './relay.js';
+import { withTimeout } from './timeout.js';
 
 /** Transaction origins for changes that did not come from a local client. */
 export const ORIGIN_LOAD = Symbol('load');
@@ -35,8 +36,20 @@ const BYTES_PER_SECOND = 1024 * 1024;
 const MAX_OWNED_CLIENT_IDS = 2;
 /** Drop slow consumers whose outbound socket buffer exceeds 2 MB. */
 const MAX_BUFFERED_BYTES = 2 * 1024 * 1024;
-/** Maximum consecutive DB flush retries before dropping pending updates. */
-const MAX_FLUSH_RETRIES = 10;
+/** Longest wait between attempts to store updates while the database is unavailable. */
+const MAX_FLUSH_BACKOFF_MS = 10_000;
+/** Wait between attempts while the server is stopping. */
+const FINAL_RETRY_MS = 250;
+
+export interface StoreTimeouts {
+  /** After this long without an answer, a write counts as failed and is tried again. */
+  storeMs: number;
+  /** How long a closing room keeps trying to save. Must fit in the container's stop grace period. */
+  finalSaveMs: number;
+}
+const DEFAULT_TIMEOUTS: StoreTimeouts = { storeMs: 10_000, finalSaveMs: 12_000 };
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 interface Connection {
   ws: WebSocket;
@@ -57,6 +70,7 @@ export interface RoomOptions {
   maxRoomBytes: number;
   /** Maximum simultaneous WebSocket connections in this room. */
   maxConnections?: number;
+  timeouts?: StoreTimeouts;
   onEmpty: (room: Room) => void;
   log: (message: string) => void;
 }
@@ -76,10 +90,13 @@ export class Room {
   private flushChain: Promise<void> = Promise.resolve();
   private maintenanceChain: Promise<void> = Promise.resolve();
   private flushFailures = 0;
+  /** True while an update is being written to Postgres. */
+  private storing = false;
   private sinceSnapshot = 0;
   private lastTouch = 0;
   private destroyed = false;
   private relayJoined = false;
+  private readonly timeouts: StoreTimeouts;
   /** Bytes of document updates stored for this room (loaded plus written since). */
   private storedBytes = 0;
   private fullLogged = false;
@@ -94,6 +111,7 @@ export class Room {
   ) {
     // The server is not a participant, so it publishes no presence of its own.
     this.awareness.setLocalState(null);
+    this.timeouts = options.timeouts ?? DEFAULT_TIMEOUTS;
     this.doc.on('update', this.onDocUpdate);
     this.awareness.on('update', this.onAwarenessUpdate);
     this.ready = this.load(previous);
@@ -101,6 +119,11 @@ export class Room {
 
   get connectionCount(): number {
     return this.conns.size;
+  }
+
+  /** True while this process may hold the only server-side copy of some edits. */
+  get hasUnsavedUpdates(): boolean {
+    return this.storing || this.pending.length > 0;
   }
 
   get isFull(): boolean {
@@ -188,7 +211,6 @@ export class Room {
       conn.alive = true;
     });
     ws.on('close', () => this.removeConnection(ws));
-    ws.on('error', () => ws.terminate());
 
     this.ready.then(
       () => {
@@ -253,13 +275,29 @@ export class Room {
     this.conns.clear();
     this.doc.off('update', this.onDocUpdate);
     this.awareness.off('update', this.onAwarenessUpdate);
-    await this.flush();
-    await this.maintenanceChain.catch(() => undefined);
+    await this.finalSave();
     this.awareness.destroy();
     this.doc.destroy();
     if (this.relayJoined) {
       this.relayJoined = false;
       await this.relay.leave(this.id);
+    }
+  }
+
+  /** Stores what is left, trying again for a limited time, then lets maintenance finish. */
+  private async finalSave(): Promise<void> {
+    const deadline = Date.now() + this.timeouts.finalSaveMs;
+    const save = async () => {
+      await this.flush();
+      while (this.pending.length > 0 && Date.now() < deadline) {
+        await sleep(FINAL_RETRY_MS);
+        await this.flush();
+      }
+      await this.maintenanceChain.catch(() => undefined);
+    };
+    await withTimeout(save(), this.timeouts.finalSaveMs).catch(() => undefined);
+    if (this.hasUnsavedUpdates) {
+      this.options.log(`room ${this.id}: closed with edits that could not be stored`);
     }
   }
 
@@ -435,7 +473,8 @@ export class Room {
   };
 
   private scheduleFlush(delayMs = this.options.flushIntervalMs): void {
-    if (this.flushTimer || this.destroyed) return;
+    // While a write is running, its outcome decides when the next one starts.
+    if (this.flushTimer || this.storing || this.destroyed) return;
     this.flushTimer = setTimeout(() => {
       this.flushTimer = null;
       void this.flush();
@@ -446,24 +485,21 @@ export class Room {
     if (this.pending.length === 0) return;
     const merged = this.pending.length === 1 ? this.pending[0]! : Y.mergeUpdates(this.pending);
     this.pending = [];
+    this.storing = true;
+    let failure: unknown;
     try {
-      await this.store.append(this.id, merged);
-      this.flushFailures = 0;
+      // If the write succeeds after all, the update is stored twice, which is harmless.
+      await withTimeout(this.store.append(this.id, merged), this.timeouts.storeMs);
     } catch (err) {
-      const code = (err as { code?: string } | null)?.code;
-      if (this.destroyed || code === 'P2003' || ++this.flushFailures >= MAX_FLUSH_RETRIES) {
-        this.options.log(`room ${this.id}: dropping unsaved update: ${String(err)}`);
-        return;
-      }
-      // Keep the update and retry with exponential backoff.
-      const backoff = Math.min(this.options.flushIntervalMs * 2 ** this.flushFailures, 10_000);
-      this.options.log(
-        `room ${this.id}: could not store update, retrying in ${backoff}ms: ${String(err)}`,
-      );
-      this.pending.unshift(merged);
-      this.scheduleFlush(backoff);
+      failure = err ?? new Error('unknown error');
+    }
+    this.storing = false;
+    if (failure) {
+      this.onStoreFailed(merged, failure);
       return;
     }
+    this.flushFailures = 0;
+    if (this.pending.length > 0) this.scheduleFlush();
     this.sinceSnapshot++;
     const needTouch = Date.now() - this.lastTouch > 60_000;
     const needCompact = this.sinceSnapshot >= this.options.compactThreshold;
@@ -480,6 +516,28 @@ export class Room {
         }
       });
     }
+  }
+
+  private onStoreFailed(update: Uint8Array, err: unknown): void {
+    // P2003: the room was deleted, so there is nowhere left to store the update.
+    if ((err as { code?: string }).code === 'P2003') {
+      this.options.log(`room ${this.id}: dropping unsaved update: ${String(err)}`);
+      return;
+    }
+    // Never give up on it: later rows build on this update, so a gap in the log would
+    // make everything after it unreadable. Pending updates are merged on each attempt
+    // and count towards the room's size limit, which bounds the memory they use.
+    this.pending.unshift(update);
+    if (this.destroyed) return; // finalSave tries again
+    this.flushFailures++;
+    const backoff = Math.min(
+      this.options.flushIntervalMs * 2 ** this.flushFailures,
+      MAX_FLUSH_BACKOFF_MS,
+    );
+    this.options.log(
+      `room ${this.id}: could not store update, retrying in ${backoff}ms: ${String(err)}`,
+    );
+    this.scheduleFlush(backoff);
   }
 
   private takeBudget(conn: Connection, bytes: number): boolean {

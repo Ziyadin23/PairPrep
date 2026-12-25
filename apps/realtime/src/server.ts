@@ -8,6 +8,7 @@ import { DocStore } from './persistence.js';
 import { CLOSE_NOT_FOUND, CLOSE_ROOM_FULL, CLOSE_UNAUTHORIZED } from './protocol.js';
 import { RoomRegistry } from './registry.js';
 import { noopRelay, type Relay } from './relay.js';
+import type { StoreTimeouts } from './room.js';
 
 export { CLOSE_NOT_FOUND, CLOSE_ROOM_FULL, CLOSE_UNAUTHORIZED };
 
@@ -33,6 +34,7 @@ export interface StartOptions {
     Partial<Pick<RealtimeConfig, 'MAX_ROOM_BYTES' | 'MAX_ROOM_CONNECTIONS'>>;
   prisma: PrismaClient;
   relay?: Relay;
+  timeouts?: StoreTimeouts;
   log?: (message: string) => void;
 }
 
@@ -50,6 +52,7 @@ export async function startRealtimeServer(options: StartOptions): Promise<Realti
     maxRoomBytes: config.MAX_ROOM_BYTES ?? 16 * 1024 * 1024,
     maxRoomConnections: config.MAX_ROOM_CONNECTIONS ?? 50,
     roomIdleMs: config.ROOM_IDLE_MS,
+    timeouts: options.timeouts,
     log,
   });
 
@@ -93,13 +96,18 @@ export async function startRealtimeServer(options: StartOptions): Promise<Realti
   });
 
   function onConnection(ws: WebSocket, req: http.IncomingMessage): void {
+    // Set before anything else: `ws` keeps reading until the close handshake ends, so
+    // a rejected client can still send a malformed frame, and an 'error' event without
+    // a listener would take the whole process down.
+    ws.on('error', () => ws.terminate());
     if (closing) {
       ws.close(1001, 'Server shutting down');
       return;
     }
-    const url = new URL(req.url ?? '/', 'http://localhost');
-    const roomId = url.pathname.split('/').filter(Boolean).pop() ?? '';
-    if (!isRoomId(roomId)) {
+    // The path comes from the client and may not parse (`//`), so don't let it throw.
+    const url = URL.parse(req.url ?? '/', 'http://localhost');
+    const roomId = url?.pathname.split('/').filter(Boolean).pop() ?? '';
+    if (!url || !isRoomId(roomId)) {
       ws.close(CLOSE_NOT_FOUND, 'Unknown room');
       return;
     }

@@ -46,6 +46,12 @@ async function main(): Promise<void> {
     if (stopping) return;
     stopping = true;
     log(`${signal}: saving rooms and shutting down`);
+    // Each step below is bounded, but a connection that never answers must not keep the
+    // process around until it is killed (stop_grace_period is 20 s).
+    setTimeout(() => {
+      log('shutdown took too long, exiting');
+      process.exit(1);
+    }, 18_000).unref();
     await stopPresence();
     await server.close();
     await relay.close();
