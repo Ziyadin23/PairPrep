@@ -24,7 +24,7 @@ Return the combined blocks sorted by start time.`,
   params: [{ name: 'slots', type: 'int[][]' }],
   returns: 'int[][]',
   outputFormat: 'A JSON array of `[start, end]` pairs, sorted by start.',
-  constraints: ['1 ≤ slots.length ≤ 10^4', '0 ≤ start < end ≤ 10^6'],
+  constraints: ['1 ≤ slots.length ≤ 5 · 10^3', '0 ≤ start < end ≤ 10^6'],
   examples: [
     {
       args: [
@@ -68,7 +68,7 @@ Return the combined blocks sorted by start time.`,
         ],
       ],
     ];
-    for (const n of [10, 100, 1000, 8_000]) {
+    for (const n of [10, 100, 1000, 4_000]) {
       const span = n * 20;
       const slots = Array.from({ length: n }, () => {
         const start = r.int(0, span);

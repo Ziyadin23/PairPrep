@@ -47,7 +47,7 @@ Return the fewest moves needed, or \`-1\` if the robot cannot get there (includi
   params: [{ name: 'maze', type: 'string[]' }],
   returns: 'int',
   outputFormat: 'A single integer.',
-  constraints: ['1 ≤ rows, columns ≤ 300', 'All rows have the same length.'],
+  constraints: ['1 ≤ rows, columns ≤ 240', 'All rows have the same length.'],
   examples: [
     { args: [['..#', '#..', '#..']], output: 4 },
     { args: [['.#', '#.']], output: -1 },
@@ -70,8 +70,8 @@ Return the fewest moves needed, or \`-1\` if the robot cannot get there (includi
       [['....', '###.', '....', '.###', '....']],
       [floor(20, 20, 0.25)],
       [floor(100, 150, 0.3)],
-      [floor(300, 300, 0.2)],
-      [floor(300, 300, 0.45)],
+      [floor(240, 240, 0.2)],
+      [floor(240, 240, 0.45)],
     ];
   },
   reference: reference as ProblemDefinition['reference'],
